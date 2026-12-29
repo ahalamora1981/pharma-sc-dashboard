@@ -973,6 +973,17 @@ function buildEChartOption(viewType, columns, rows, meta = {}) {
     };
   }
 
+  // Ensure Y-axis always includes targetLine with ~10% headroom above it (e.g. 92% -> 100%)
+  const yAxisMax = meta.targetLine !== undefined
+    ? (value) => {
+        const peak = Math.max(value.max ?? 0, meta.targetLine);
+        if (unit === '%' && peak <= 100) {
+          return Math.min(100, Math.ceil((peak * 1.1) / 5) * 5);
+        }
+        return Math.ceil(peak * 1.12);
+      }
+    : undefined;
+
   if (viewType === 'line') {
     return {
       tooltip: {
@@ -992,6 +1003,7 @@ function buildEChartOption(viewType, columns, rows, meta = {}) {
       },
       yAxis: {
         type: 'value',
+        max: yAxisMax,
         axisLabel: { formatter: `{value}${unit}`, fontSize: 11, color: t.muted },
         splitLine: { lineStyle: { color: t.splitLine } },
       },
@@ -1033,6 +1045,7 @@ function buildEChartOption(viewType, columns, rows, meta = {}) {
     },
     yAxis: {
       type: 'value',
+      max: yAxisMax,
       axisLabel: { formatter: `{value}${unit}`, fontSize: 11, color: t.muted },
       splitLine: { lineStyle: { color: t.splitLine } },
     },
