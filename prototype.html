@@ -1,0 +1,1913 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RxPulse Studio — 医药供应链智能 BI 驾驶舱 (原型)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
+  <style>
+    :root {
+      --bg-canvas: #F3F5F8;
+      --bg-surface: #FFFFFF;
+      --bg-subtle: #F8FAFC;
+      --bg-hover: #F1F5F9;
+      --border: #E2E8F0;
+      --border-strong: #CBD5E1;
+      --ink-primary: #0F172A;
+      --ink-secondary: #475569;
+      --ink-muted: #64748B;
+      --brand: #0D6E6E;
+      --brand-light: #E6F4F4;
+      --brand-hover: #0A5858;
+      --accent-blue: #2563EB;
+      --accent-amber: #D97706;
+      --accent-amber-bg: #FEF3C7;
+      --accent-red: #DC2626;
+      --accent-red-bg: #FEE2E2;
+      --accent-green: #059669;
+      --accent-green-bg: #D1FAE5;
+      --radius-sm: 6px;
+      --radius-md: 10px;
+      --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
+      --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.08);
+      --font-sans: 'Inter', 'PingFang SC', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
+      --font-mono: 'JetBrains Mono', 'Cascadia Code', Consolas, monospace;
+      --topbar-h: 56px;
+      --filterbar-h: 46px;
+      --copilot-w: 410px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--bg-canvas);
+      color: var(--ink-primary);
+      font-size: 13px;
+      line-height: 1.45;
+      overflow: hidden;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .tabular { font-variant-numeric: tabular-nums; }
+
+    /* Top Command Bar */
+    .topbar {
+      height: var(--topbar-h);
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border);
+      padding: 0 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-shrink: 0;
+      z-index: 30;
+    }
+
+    .brand-group {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-mark {
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      background: var(--brand);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+      font-size: 14px;
+      letter-spacing: -0.03em;
+    }
+
+    .brand-title {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .brand-title h1 {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--ink-primary);
+      letter-spacing: -0.01em;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .brand-sub {
+      font-size: 11px;
+      color: var(--ink-muted);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .conn-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 8px;
+      border-radius: 99px;
+      background: var(--accent-green-bg);
+      color: #065F46;
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    .conn-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--accent-green);
+    }
+
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 32px;
+      padding: 0 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--ink-primary);
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, color 0.15s;
+      white-space: nowrap;
+    }
+
+    .btn:hover { background: var(--bg-hover); border-color: var(--border-strong); }
+
+    .btn-primary {
+      background: var(--brand);
+      border-color: var(--brand);
+      color: #fff;
+    }
+    .btn-primary:hover { background: var(--brand-hover); border-color: var(--brand-hover); }
+
+    .btn-active {
+      background: var(--brand-light);
+      border-color: var(--brand);
+      color: var(--brand);
+    }
+
+    .btn-sm { height: 26px; padding: 0 8px; font-size: 11.5px; }
+    .btn-icon { width: 26px; height: 26px; padding: 0; justify-content: center; }
+
+    /* Global BI Filter Bar */
+    .filterbar {
+      height: var(--filterbar-h);
+      background: var(--bg-subtle);
+      border-bottom: 1px solid var(--border);
+      padding: 0 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+
+    .filter-group {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .filter-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--ink-secondary);
+    }
+
+    .filter-select {
+      height: 28px;
+      padding: 0 8px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--bg-surface);
+      color: var(--ink-primary);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+
+    .filter-select:focus { outline: 2px solid var(--brand); outline-offset: 1px; }
+
+    .segment-group {
+      display: inline-flex;
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 2px;
+    }
+
+    .segment-btn {
+      border: none;
+      background: transparent;
+      padding: 3px 9px;
+      border-radius: 4px;
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--ink-secondary);
+      cursor: pointer;
+    }
+
+    .segment-btn.active {
+      background: var(--brand);
+      color: #fff;
+    }
+
+    .meta-status {
+      font-size: 11.5px;
+      color: var(--ink-muted);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    /* Main Workspace Split */
+    .workspace {
+      flex: 1;
+      display: flex;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    /* Dashboard Canvas */
+    .canvas-scroll {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px 18px 36px;
+      transition: all 0.2s ease;
+    }
+
+    .edit-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--brand-light);
+      border: 1px solid rgba(13, 110, 110, 0.25);
+      color: var(--brand);
+      padding: 8px 14px;
+      border-radius: var(--radius-sm);
+      margin-bottom: 14px;
+      font-size: 12px;
+      font-weight: 500;
+    }
+
+    body.edit-mode .edit-banner { display: flex; }
+
+    .grid-canvas {
+      display: grid;
+      grid-template-columns: repeat(12, minmax(0, 1fr));
+      gap: 14px;
+      align-items: stretch;
+    }
+
+    /* Widget Card */
+    .widget {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      box-shadow: var(--shadow-xs);
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s;
+      min-width: 0;
+    }
+
+    .widget.col-3 { grid-column: span 3; }
+    .widget.col-4 { grid-column: span 4; }
+    .widget.col-5 { grid-column: span 5; }
+    .widget.col-6 { grid-column: span 6; }
+    .widget.col-7 { grid-column: span 7; }
+    .widget.col-8 { grid-column: span 8; }
+    .widget.col-12 { grid-column: span 12; }
+
+    @media (max-width: 1280px) {
+      .widget.col-3 { grid-column: span 6; }
+      .widget.col-4 { grid-column: span 6; }
+      .widget.col-5 { grid-column: span 12; }
+      .widget.col-7 { grid-column: span 12; }
+      .widget.col-8 { grid-column: span 12; }
+    }
+
+    .widget.dragging {
+      opacity: 0.45;
+      border: 1.5px dashed var(--brand);
+    }
+
+    .widget.drag-over {
+      border-color: var(--brand);
+      box-shadow: 0 0 0 2px rgba(13, 110, 110, 0.22);
+    }
+
+    .widget.newly-pinned {
+      animation: pinPulse 1.4s ease;
+    }
+
+    @keyframes pinPulse {
+      0% { box-shadow: 0 0 0 0 rgba(13, 110, 110, 0.45); border-color: var(--brand); }
+      60% { box-shadow: 0 0 0 8px rgba(13, 110, 110, 0); border-color: var(--brand); }
+      100% { box-shadow: var(--shadow-xs); border-color: var(--border); }
+    }
+
+    .widget-header {
+      padding: 11px 14px 8px;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
+      border-bottom: 1px solid transparent;
+    }
+
+    .widget.has-chart .widget-header,
+    .widget.has-table .widget-header {
+      border-bottom-color: #F1F5F9;
+    }
+
+    .widget-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+    }
+
+    .drag-handle {
+      cursor: grab;
+      color: var(--ink-muted);
+      display: inline-flex;
+      align-items: center;
+      padding: 2px;
+      border-radius: 4px;
+      opacity: 0.45;
+      transition: opacity 0.15s, background 0.15s;
+    }
+
+    .drag-handle:hover, body.edit-mode .drag-handle {
+      opacity: 1;
+      background: var(--bg-hover);
+      color: var(--brand);
+    }
+
+    .widget-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .widget-sub {
+      font-size: 11px;
+      color: var(--ink-muted);
+      margin-top: 1px;
+    }
+
+    .badge-ontology {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      font-size: 10.5px;
+      font-weight: 600;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: var(--brand-light);
+      color: var(--brand);
+      flex-shrink: 0;
+    }
+
+    .badge-ai {
+      background: #EEF2FF;
+      color: #4338CA;
+    }
+
+    .widget-controls {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      opacity: 0;
+      transition: opacity 0.15s;
+      flex-shrink: 0;
+    }
+
+    .widget:hover .widget-controls,
+    body.edit-mode .widget-controls {
+      opacity: 1;
+    }
+
+    .ctrl-btn {
+      width: 24px;
+      height: 24px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--ink-muted);
+      border-radius: 5px;
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+      font-size: 11px;
+    }
+
+    .ctrl-btn:hover {
+      background: var(--bg-hover);
+      border-color: var(--border);
+      color: var(--ink-primary);
+    }
+
+    .ctrl-btn.danger:hover {
+      background: var(--accent-red-bg);
+      border-color: #FCA5A5;
+      color: var(--accent-red);
+    }
+
+    .widget-body {
+      padding: 10px 14px 14px;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+
+    /* KPI Card Body */
+    .kpi-value-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+      margin-top: 2px;
+    }
+
+    .kpi-value {
+      font-size: 28px;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      color: var(--ink-primary);
+      line-height: 1.15;
+    }
+
+    .kpi-delta {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 99px;
+    }
+
+    .kpi-delta.good { background: var(--accent-green-bg); color: #065F46; }
+    .kpi-delta.warn { background: var(--accent-amber-bg); color: #92400E; }
+    .kpi-delta.bad  { background: var(--accent-red-bg); color: #991B1B; }
+
+    .kpi-footer {
+      margin-top: 10px;
+      padding-top: 8px;
+      border-top: 1px solid #F1F5F9;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11.5px;
+      color: var(--ink-muted);
+    }
+
+    .kpi-spark {
+      height: 36px;
+      width: 100%;
+      margin-top: 6px;
+    }
+
+    /* Chart Container */
+    .chart-box {
+      width: 100%;
+      height: 250px;
+    }
+
+    /* Data Table inside Widget */
+    .bi-table-wrap {
+      overflow-x: auto;
+      max-height: 250px;
+      overflow-y: auto;
+    }
+
+    .bi-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+
+    .bi-table th {
+      position: sticky;
+      top: 0;
+      background: var(--bg-subtle);
+      color: var(--ink-secondary);
+      font-weight: 600;
+      text-align: left;
+      padding: 7px 9px;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+
+    .bi-table td {
+      padding: 7px 9px;
+      border-bottom: 1px solid #F1F5F9;
+      color: var(--ink-primary);
+      white-space: nowrap;
+    }
+
+    .bi-table tr:hover td { background: #F8FAFC; }
+
+    .bi-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+
+    .status-pill {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 4px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .status-pill.critical { background: var(--accent-red-bg); color: #991B1B; }
+    .status-pill.warning  { background: var(--accent-amber-bg); color: #92400E; }
+    .status-pill.healthy  { background: var(--accent-green-bg); color: #065F46; }
+
+    /* Right AI Copilot Drawer */
+    .copilot-drawer {
+      width: var(--copilot-w);
+      background: var(--bg-surface);
+      border-left: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+      transition: width 0.2s ease, opacity 0.15s;
+      z-index: 20;
+    }
+
+    .copilot-drawer.collapsed {
+      width: 0;
+      border-left: none;
+      overflow: hidden;
+      opacity: 0;
+    }
+
+    .copilot-header {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .copilot-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 600;
+      font-size: 13.5px;
+    }
+
+    .ai-orb {
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      background: linear-gradient(135deg, #0D6E6E, #2563EB);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      font-size: 11px;
+      font-weight: 700;
+    }
+
+    .copilot-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      background: #FAFBFC;
+    }
+
+    .msg {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-width: 100%;
+    }
+
+    .msg-user {
+      align-self: flex-end;
+      background: var(--brand);
+      color: #fff;
+      padding: 9px 12px;
+      border-radius: 10px 10px 2px 10px;
+      font-size: 12.5px;
+      max-width: 88%;
+    }
+
+    .msg-ai {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 11px 12px;
+      box-shadow: var(--shadow-xs);
+    }
+
+    .ai-steps {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      margin-bottom: 8px;
+    }
+
+    .step-chip {
+      font-size: 10.5px;
+      color: var(--ink-secondary);
+      background: var(--bg-subtle);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 2px 6px;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .step-chip .ok { color: var(--accent-green); font-weight: 700; }
+
+    .ai-summary {
+      font-size: 12.5px;
+      color: var(--ink-primary);
+      margin-bottom: 10px;
+    }
+
+    .ai-preview-card {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: #FFFFFF;
+      overflow: hidden;
+    }
+
+    .ai-preview-head {
+      padding: 7px 10px;
+      background: var(--bg-subtle);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .ai-preview-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink-primary);
+    }
+
+    .ai-preview-chart {
+      height: 165px;
+      width: 100%;
+      padding: 4px;
+    }
+
+    .ai-preview-actions {
+      padding: 8px 10px;
+      border-top: 1px solid #F1F5F9;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      background: #FAFBFD;
+    }
+
+    .chart-type-pills {
+      display: flex;
+      gap: 3px;
+    }
+
+    .type-pill {
+      border: 1px solid var(--border);
+      background: #fff;
+      color: var(--ink-secondary);
+      border-radius: 4px;
+      padding: 2px 6px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+
+    .type-pill.active {
+      background: var(--brand-light);
+      border-color: var(--brand);
+      color: var(--brand);
+      font-weight: 600;
+    }
+
+    .sql-toggle {
+      margin-top: 7px;
+      font-size: 11px;
+      color: var(--ink-muted);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      user-select: none;
+    }
+
+    .sql-code {
+      display: none;
+      margin-top: 6px;
+      padding: 8px;
+      border-radius: 6px;
+      background: #0F172A;
+      color: #E2E8F0;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      overflow-x: auto;
+      white-space: pre;
+    }
+    .sql-code.open { display: block; }
+
+    /* Prompt Suggestions & Input */
+    .copilot-footer {
+      padding: 10px 14px 12px;
+      border-top: 1px solid var(--border);
+      background: var(--bg-surface);
+    }
+
+    .quick-prompts {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 9px;
+    }
+
+    .quick-chip {
+      font-size: 11.5px;
+      padding: 4px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--bg-subtle);
+      color: var(--ink-secondary);
+      cursor: pointer;
+      transition: all 0.15s;
+      text-align: left;
+    }
+
+    .quick-chip:hover {
+      border-color: var(--brand);
+      color: var(--brand);
+      background: var(--brand-light);
+    }
+
+    .chat-input-row {
+      display: flex;
+      gap: 6px;
+    }
+
+    .chat-input {
+      flex: 1;
+      height: 36px;
+      padding: 0 11px;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      font-family: inherit;
+      font-size: 12.5px;
+      color: var(--ink-primary);
+    }
+
+    .chat-input:focus {
+      outline: none;
+      border-color: var(--brand);
+      box-shadow: 0 0 0 2px rgba(13, 110, 110, 0.14);
+    }
+
+    /* Modal for Add Widget & SQL Inspector */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.42);
+      display: none;
+      place-items: center;
+      z-index: 60;
+      padding: 20px;
+    }
+
+    .modal-backdrop.open { display: grid; }
+
+    .modal {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      width: 100%;
+      max-width: 580px;
+      box-shadow: var(--shadow-md);
+      overflow: hidden;
+    }
+
+    .modal-head {
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .modal-head h3 { font-size: 14px; font-weight: 600; }
+
+    .modal-body {
+      padding: 16px 18px;
+      max-height: 70vh;
+      overflow-y: auto;
+    }
+
+    .catalog-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+    }
+
+    .catalog-card {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      cursor: pointer;
+      transition: all 0.15s;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .catalog-card:hover {
+      border-color: var(--brand);
+      background: var(--brand-light);
+    }
+
+    .catalog-card-title { font-weight: 600; font-size: 13px; color: var(--ink-primary); }
+    .catalog-card-desc { font-size: 11.5px; color: var(--ink-secondary); }
+    .catalog-card-meta { font-size: 10.5px; color: var(--brand); font-weight: 600; margin-top: 2px; }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%) translateY(16px);
+      background: #0F172A;
+      color: #fff;
+      padding: 9px 16px;
+      border-radius: 8px;
+      font-size: 12.5px;
+      font-weight: 500;
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.22s ease;
+      z-index: 80;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Top Command Bar -->
+  <header class="topbar">
+    <div class="brand-group">
+      <div class="brand-mark">Rx</div>
+      <div class="brand-title">
+        <h1>
+          RxPulse Studio
+          <span class="conn-pill"><span class="conn-dot"></span>Auto Ontology · demo_pharma_sc_dw</span>
+        </h1>
+        <div class="brand-sub">医药供应链决策驾驶舱 · 语义本体驱动 BI 工作台（交互原型）</div>
+      </div>
+    </div>
+
+    <div class="topbar-actions">
+      <button class="btn" id="btnAddWidget" title="从已认证指标库添加组件">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        添加组件
+      </button>
+      <button class="btn" id="btnEditMode" title="拖拽排序、调整宽度或删除组件">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+        编辑布局
+      </button>
+      <button class="btn btn-primary" id="btnToggleCopilot">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+        AI 语义助手
+      </button>
+    </div>
+  </header>
+
+  <!-- Global Cross-Filter Bar -->
+  <div class="filterbar">
+    <div class="filter-group">
+      <div class="filter-item">
+        <span>销售大区</span>
+        <select class="filter-select" id="filterRegion">
+          <option value="ALL">全部大区 (4)</option>
+          <option value="EAST">华东 EAST</option>
+          <option value="SOUTH">华南 SOUTH</option>
+          <option value="NORTH">华北 NORTH</option>
+          <option value="WEST">华西 WEST</option>
+        </select>
+      </div>
+      <div class="filter-item">
+        <span>集采属性</span>
+        <div class="segment-group" id="filterVbp">
+          <button class="segment-btn active" data-val="ALL">全部</button>
+          <button class="segment-btn" data-val="VBP">国家集采 (VBP)</button>
+          <button class="segment-btn" data-val="NON_VBP">非集采</button>
+        </div>
+      </div>
+      <div class="filter-item">
+        <span>统计周期</span>
+        <select class="filter-select" id="filterPeriod">
+          <option value="2026">2026 全年 (YTD)</option>
+          <option value="Q4">2026 Q4 (近3月)</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="meta-status">
+      <span id="widgetCountLabel" class="tabular">当前看板：7 个组件</span>
+      <span>语义本体版本：v2.4 · 已认证 KPI 12 项</span>
+    </div>
+  </div>
+
+  <!-- Workspace Split -->
+  <div class="workspace">
+    <!-- Left / Main BI Canvas -->
+    <main class="canvas-scroll">
+      <div class="edit-banner">
+        <span>布局编辑模式已开启：拖动卡片左上角手柄可自由排序，点击卡片右上角按钮可调整列宽（1/4 · 1/2 · 2/3 · 整行）或移除组件。</span>
+        <button class="btn btn-sm btn-primary" id="btnDoneEdit">完成编辑</button>
+      </div>
+      <div class="grid-canvas" id="gridCanvas"></div>
+    </main>
+
+    <!-- Right AI Copilot Drawer -->
+    <aside class="copilot-drawer" id="copilotDrawer">
+      <div class="copilot-header">
+        <div class="copilot-title">
+          <span class="ai-orb">AI</span>
+          <span>Auto Ontology 语义分析助手</span>
+        </div>
+        <button class="ctrl-btn" id="btnCloseCopilot" title="收起助手">✕</button>
+      </div>
+
+      <div class="copilot-body" id="chatBody">
+        <!-- Welcome message with live demo preview -->
+        <div class="msg">
+          <div class="msg-ai">
+            <div class="ai-steps">
+              <span class="step-chip"><span class="ok">✓</span> 已连接 demo_pharma_sc_dw</span>
+              <span class="step-chip"><span class="ok">✓</span> 12 项已认证指标就绪</span>
+            </div>
+            <div class="ai-summary">
+              直接用业务语言提问医药供应链指标。我将通过 <strong>Auto Ontology</strong> 生成可验证 SQL 与 BI 可视化卡片，您可以一键<strong>添加到左侧看板</strong>。
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="copilot-footer">
+        <div class="quick-prompts" id="quickPrompts">
+          <button class="quick-chip" data-q="分析各上游供应商的准时到货率（Supplier OTIF），找出延迟最严重的 CMO">上游供应商 OTIF 排行</button>
+          <button class="quick-chip" data-q="按质量事件类型拆解医药质量与效期异常损失金额占比">质量与效期损失结构</button>
+          <button class="quick-chip" data-q="对比各月冷链超温率与平均超温时长趋势">冷链超温月度趋势</button>
+        </div>
+        <div class="chat-input-row">
+          <input class="chat-input" id="chatInput" type="text" placeholder="向 Auto Ontology 提问，例如：华东三甲医院集采缺货率…" />
+          <button class="btn btn-primary" id="btnSendChat">发送</button>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Add Widget Catalog Modal -->
+  <div class="modal-backdrop" id="addModal">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>从已认证语义指标库添加 BI 组件</h3>
+        <button class="ctrl-btn" id="btnCloseAddModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="catalog-grid" id="catalogGrid"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SQL Lineage Inspector Modal -->
+  <div class="modal-backdrop" id="sqlModal">
+    <div class="modal">
+      <div class="modal-head">
+        <h3 id="sqlModalTitle">组件数据血缘与 SQL</h3>
+        <button class="ctrl-btn" id="btnCloseSqlModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div style="font-size:12px;color:var(--ink-secondary);margin-bottom:10px;" id="sqlModalDesc"></div>
+        <pre class="sql-code open" id="sqlModalCode" style="margin-top:0;"></pre>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    // ============================================================
+    // 1. State & Realistic Pharma Supply Chain Data (demo_pharma_sc_dw)
+    // ============================================================
+    const state = {
+      region: 'ALL',
+      vbp: 'ALL',
+      period: '2026',
+      editMode: false,
+      dragSrcId: null,
+      widgets: [],
+      chartInstances: new Map(),
+      previewInstances: new Map(),
+    };
+
+    const REGION_MULT = {
+      ALL:   { otif: 86.4, cold: 94.2, nearExp: 482, loss: 136.5 },
+      EAST:  { otif: 79.1, cold: 98.4, nearExp: 112, loss: 38.2  },
+      SOUTH: { otif: 84.8, cold: 83.6, nearExp: 94,  loss: 62.4  },
+      NORTH: { otif: 89.2, cold: 96.8, nearExp: 214, loss: 24.1  },
+      WEST:  { otif: 92.5, cold: 97.9, nearExp: 62,  loss: 11.8  },
+    };
+
+    const VBP_ADJ = { ALL: 0, VBP: -5.4, NON_VBP: +3.2 };
+
+    // Initial Dashboard Widgets
+    const INITIAL_WIDGETS = [
+      {
+        id: 'w-kpi-otif',
+        type: 'kpi',
+        col: 3,
+        title: '医药订单 OTIF 交付率',
+        sub: 'Pharma Order OTIF Rate',
+        source: 'certified',
+        kpiKey: 'otif',
+        sql: `SELECT AVG(CASE WHEN is_on_time AND is_in_full THEN 1.0 ELSE 0.0 END) AS otif_rate\nFROM demo_pharma_sc_dw.ops.sales_orders\nWHERE order_status <> 'CANCELLED'`,
+        desc: '剔除取消订单后，同时满足准时且足量交付的订单占比（目标红线 ≥ 92.0%）。'
+      },
+      {
+        id: 'w-kpi-cold',
+        type: 'kpi',
+        col: 3,
+        title: '2-8°C 冷链温控合规率',
+        sub: 'Cold Chain Compliance',
+        source: 'certified',
+        kpiKey: 'cold',
+        sql: `SELECT AVG(CASE WHEN NOT temp_excursion_flag THEN 1.0 ELSE 0.0 END) AS cold_chain_compliance_rate\nFROM demo_pharma_sc_dw.ops.cold_chain_shipments\nWHERE required_temp_range = '2-8C'`,
+        desc: '2-8°C 生物制剂与疫苗冷链发运中未发生超温事件的占比（GSP 合规底线 ≥ 98.0%）。'
+      },
+      {
+        id: 'w-kpi-nearexp',
+        type: 'kpi',
+        col: 3,
+        title: '近效期风险库存货值',
+        sub: 'Near-Expiry Inventory Value',
+        source: 'certified',
+        kpiKey: 'nearExp',
+        sql: `SELECT SUM(CASE WHEN inv_status = 'NEAR_EXPIRY' THEN inventory_value ELSE 0 END) AS near_expiry_value\nFROM demo_pharma_sc_dw.scm.inventory_snapshots`,
+        desc: '剩余效期低于医院最低收货门槛的批次库存总货值，华北仓积压占比最高。'
+      },
+      {
+        id: 'w-kpi-loss',
+        type: 'kpi',
+        col: 3,
+        title: '质量与效期异常总损失',
+        sub: 'Total Quality Financial Loss',
+        source: 'certified',
+        kpiKey: 'loss',
+        sql: `SELECT SUM(financial_loss) AS total_quality_loss\nFROM demo_pharma_sc_dw.ops.quality_events`,
+        desc: '包含冷链超温报废、效期报损、客户退货与召回造成的直接财务损失。'
+      },
+      {
+        id: 'w-chart-vbp',
+        type: 'bar_vbp',
+        col: 6,
+        title: '集采 (VBP) 与非集采分区域履约诊断',
+        sub: 'OTIF 交付率 vs 92% 目标红线',
+        source: 'certified',
+        sql: `SELECT c.region, d.vbp_flag,\n       ROUND(AVG(CASE WHEN o.is_on_time AND o.is_in_full THEN 1.0 ELSE 0.0 END), 4) AS otif_rate\nFROM demo_pharma_sc_dw.ops.sales_orders o\nJOIN demo_pharma_sc_dw.mdm.customers c ON c.customer_id = o.customer_id\nJOIN demo_pharma_sc_dw.mdm.drugs d ON d.drug_id = o.drug_id\nWHERE o.order_status <> 'CANCELLED'\nGROUP BY c.region, d.vbp_flag`,
+        desc: '华东大区受恒达生物 CMO (SUP-002) GMP 审计延迟影响，集采品种 OTIF 跌至 72.4%。'
+      },
+      {
+        id: 'w-chart-cold',
+        type: 'hbar_carrier',
+        col: 6,
+        title: '2-8°C 冷链承运商合规率与超温次数',
+        sub: '按承运商排名 · GSP 冷链履约考核',
+        source: 'certified',
+        sql: `SELECT s.carrier_name, COUNT(*) AS cold_shipments,\n       SUM(CASE WHEN s.temp_excursion_flag THEN 1 ELSE 0 END) AS excursion_count,\n       ROUND(AVG(CASE WHEN NOT s.temp_excursion_flag THEN 1.0 ELSE 0.0 END), 4) AS compliance_rate\nFROM demo_pharma_sc_dw.ops.cold_chain_shipments s\nWHERE s.required_temp_range = '2-8C'\nGROUP BY s.carrier_name ORDER BY compliance_rate ASC`,
+        desc: '华南区 ColdLink Express 生物制剂发运超温集中，导致多批次进入隔离报废。'
+      },
+      {
+        id: 'w-chart-forecast',
+        type: 'line_forecast',
+        col: 5,
+        title: '需求预测偏差率 (Bias) 与近效期联动趋势',
+        sub: 'S&OP 计划质量监控 · 2026 月度',
+        source: 'certified',
+        sql: `SELECT forecast_month,\n       SUM(forecast_qty - actual_demand_qty)::numeric / NULLIF(SUM(actual_demand_qty), 0) AS forecast_bias\nFROM demo_pharma_sc_dw.scm.demand_forecasts\nGROUP BY forecast_month ORDER BY forecast_month`,
+        desc: '持续正偏差（高估需求 > +20%）直接推高华北仓近效期库存积压。'
+      },
+      {
+        id: 'w-table-alerts',
+        type: 'table_inventory',
+        col: 7,
+        title: '仓网近效期积压与低于安全库存预警清单',
+        sub: 'FEFO 效期清理与紧急调拨优先级',
+        source: 'certified',
+        sql: `SELECT w.wh_code, w.region, d.generic_name, i.inv_status,\n       SUM(i.available_qty) AS available_qty, SUM(i.safety_stock_qty) AS safety_stock_qty,\n       ROUND(SUM(i.inventory_value), 2) AS inventory_value\nFROM demo_pharma_sc_dw.scm.inventory_snapshots i\nJOIN demo_pharma_sc_dw.mdm.warehouses w ON w.warehouse_id = i.warehouse_id\nJOIN demo_pharma_sc_dw.mdm.drugs d ON d.drug_id = i.drug_id\nGROUP BY 1,2,3,4 ORDER BY inventory_value DESC`,
+        desc: '实时监控近效期、隔离批次及低于安全库存警戒线的核心药品。'
+      }
+    ];
+
+    // Extra Certified Catalog Widgets (for "+ 添加组件")
+    const CATALOG_WIDGETS = [
+      {
+        id: 'cat-supplier-otif',
+        type: 'dynamic_chart',
+        chartType: 'hbar',
+        col: 6,
+        title: '上游供应商准时到货率 (Supplier OTIF)',
+        sub: 'CMO / 原料药供应瓶颈识别',
+        source: 'certified',
+        meta: '水平柱状图 · scm.purchase_orders',
+        desc: '对比各上游供应商准时足量到货率，恒达生物 CMO (SUP-002) 仅为 61.5%。',
+        sql: `SELECT s.supplier_name, ROUND(AVG(CASE WHEN po.actual_receipt_date <= po.promised_date AND po.received_qty >= po.ordered_qty THEN 1.0 ELSE 0.0 END), 4) AS supplier_otif\nFROM demo_pharma_sc_dw.scm.purchase_orders po\nJOIN demo_pharma_sc_dw.mdm.suppliers s ON s.supplier_id = po.supplier_id\nWHERE po.po_status NOT IN ('IN_TRANSIT','CANCELLED')\nGROUP BY s.supplier_name ORDER BY supplier_otif ASC`,
+        data: {
+          labels: ['恒达生物 CMO (SUP-002)', '康源原料药厂', '瑞安制剂工厂', '华药核心基地', '联科生物 API'],
+          values: [61.5, 84.2, 91.8, 95.4, 97.1],
+          unit: '%',
+          seriesName: 'Supplier OTIF'
+        }
+      },
+      {
+        id: 'cat-quality-pie',
+        type: 'dynamic_chart',
+        chartType: 'donut',
+        col: 4,
+        title: '质量与效期异常财务损失结构',
+        sub: '按质量事件类型拆解（万元）',
+        source: 'certified',
+        meta: '环形图 · ops.quality_events',
+        desc: '冷链超温报废与近效期报损合计占总质量损失的 78.4%。',
+        sql: `SELECT event_type, ROUND(SUM(financial_loss)/10000, 1) AS loss_wan\nFROM demo_pharma_sc_dw.ops.quality_events\nGROUP BY event_type ORDER BY loss_wan DESC`,
+        data: {
+          labels: ['冷链超温报废', '近效期报损', '医院拒收退货', '包装破损理赔'],
+          values: [64.2, 42.8, 19.5, 10.0],
+          unit: '万元',
+          seriesName: '财务损失'
+        }
+      },
+      {
+        id: 'cat-cold-trend',
+        type: 'dynamic_chart',
+        chartType: 'line',
+        col: 6,
+        title: '2-8°C 冷链超温率月度走势',
+        sub: '2026 Q1 - Q4 温度异常监控',
+        source: 'certified',
+        meta: '折线图 · ops.cold_chain_shipments',
+        desc: '6-9 月华南高温季超温率显著攀升，需重点排查 ColdLink Express 控温箱。',
+        sql: `SELECT DATE_TRUNC('month', ship_date) AS m, ROUND(AVG(CASE WHEN temp_excursion_flag THEN 100.0 ELSE 0.0 END), 2) AS excursion_pct\nFROM demo_pharma_sc_dw.ops.cold_chain_shipments WHERE required_temp_range = '2-8C'\nGROUP BY 1 ORDER BY 1`,
+        data: {
+          labels: ['1月','2月','3月','4月','5月','6月','7月','8月','9月','10月','11月','12月'],
+          values: [2.1, 2.4, 3.0, 3.8, 5.2, 7.9, 10.4, 11.2, 8.6, 5.4, 4.1, 3.5],
+          unit: '%',
+          seriesName: '超温异常率'
+        }
+      },
+      {
+        id: 'cat-vbp-stockout',
+        type: 'dynamic_chart',
+        chartType: 'bar',
+        col: 6,
+        title: '重点三甲医院集采品种缺货率 Top 5',
+        sub: '高风险断供监控 · ops.sales_orders',
+        source: 'certified',
+        meta: '柱状图 · ops.sales_orders',
+        desc: '阿达木单抗与头孢曲松钠在华东三甲医院缺货率超过 15% 警戒线。',
+        sql: `SELECT d.generic_name, ROUND(AVG(CASE WHEN order_status IN ('BACKORDERED','PARTIAL_FULFILLED') THEN 100.0 ELSE 0.0 END), 1) AS stockout_pct\nFROM demo_pharma_sc_dw.ops.sales_orders o\nJOIN demo_pharma_sc_dw.mdm.drugs d ON d.drug_id = o.drug_id\nWHERE d.vbp_flag = true GROUP BY 1 ORDER BY 2 DESC LIMIT 5`,
+        data: {
+          labels: ['阿达木单抗', '头孢曲松钠', '胰岛素门冬30', '恩替卡韦片', '阿托伐他汀'],
+          values: [21.4, 16.8, 12.2, 8.5, 5.1],
+          unit: '%',
+          seriesName: '缺货/欠交率'
+        }
+      }
+    ];
+
+    // ============================================================
+    // 2. Rendering Dashboard Grid & ECharts
+    // ============================================================
+    const gridCanvas = document.getElementById('gridCanvas');
+
+    function disposeAllCharts() {
+      state.chartInstances.forEach(inst => { try { inst.dispose(); } catch(e){} });
+      state.chartInstances.clear();
+    }
+
+    function renderDashboard(newlyPinnedId = null) {
+      disposeAllCharts();
+      gridCanvas.innerHTML = '';
+      document.getElementById('widgetCountLabel').textContent = `当前看板：${state.widgets.length} 个组件`;
+
+      state.widgets.forEach(w => {
+        const el = document.createElement('section');
+        el.className = `widget col-${w.col} ${w.type.startsWith('table') ? 'has-table' : w.type === 'kpi' ? 'has-kpi' : 'has-chart'} ${w.id === newlyPinnedId ? 'newly-pinned' : ''}`;
+        el.dataset.id = w.id;
+        el.draggable = true;
+
+        const badgeHtml = w.source === 'ai'
+          ? `<span class="badge-ontology badge-ai">AI 生成</span>`
+          : `<span class="badge-ontology">本体已认证</span>`;
+
+        el.innerHTML = `
+          <div class="widget-header">
+            <div class="widget-title-wrap">
+              <span class="drag-handle" title="拖拽调整顺序">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.8"/><circle cx="15" cy="6" r="1.8"/><circle cx="9" cy="12" r="1.8"/><circle cx="15" cy="12" r="1.8"/><circle cx="9" cy="18" r="1.8"/><circle cx="15" cy="18" r="1.8"/></svg>
+              </span>
+              <div style="min-width:0;">
+                <div class="widget-title" title="${w.title}">${w.title}</div>
+                <div class="widget-sub">${w.sub || ''}</div>
+              </div>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;">
+              ${badgeHtml}
+              <div class="widget-controls">
+                <button class="ctrl-btn" data-action="sql" title="查看 SQL 与血缘">&lt;/&gt;</button>
+                <button class="ctrl-btn" data-action="resize" title="切换组件宽度 (${w.col}/12 列)">⇔</button>
+                <button class="ctrl-btn danger" data-action="delete" title="移除组件">✕</button>
+              </div>
+            </div>
+          </div>
+          <div class="widget-body" id="body-${w.id}"></div>
+        `;
+
+        // Drag and drop events
+        el.addEventListener('dragstart', e => {
+          state.dragSrcId = w.id;
+          el.classList.add('dragging');
+          e.dataTransfer.effectAllowed = 'move';
+        });
+        el.addEventListener('dragend', () => {
+          el.classList.remove('dragging');
+          document.querySelectorAll('.widget.drag-over').forEach(n => n.classList.remove('drag-over'));
+        });
+        el.addEventListener('dragover', e => {
+          e.preventDefault();
+          if (state.dragSrcId && state.dragSrcId !== w.id) el.classList.add('drag-over');
+        });
+        el.addEventListener('dragleave', () => el.classList.remove('drag-over'));
+        el.addEventListener('drop', e => {
+          e.preventDefault();
+          el.classList.remove('drag-over');
+          if (!state.dragSrcId || state.dragSrcId === w.id) return;
+          const fromIdx = state.widgets.findIndex(x => x.id === state.dragSrcId);
+          const toIdx = state.widgets.findIndex(x => x.id === w.id);
+          if (fromIdx > -1 && toIdx > -1) {
+            const [moved] = state.widgets.splice(fromIdx, 1);
+            state.widgets.splice(toIdx, 0, moved);
+            renderDashboard();
+            showToast('已更新组件排列顺序');
+          }
+        });
+
+        // Control actions
+        el.querySelector('[data-action="delete"]').addEventListener('click', () => {
+          state.widgets = state.widgets.filter(x => x.id !== w.id);
+          renderDashboard();
+          showToast(`已移除「${w.title}」`);
+        });
+
+        el.querySelector('[data-action="resize"]').addEventListener('click', () => {
+          const sizes = w.type === 'kpi' ? [3, 4, 6] : [4, 6, 8, 12];
+          const next = sizes[(sizes.indexOf(w.col) + 1) % sizes.length];
+          w.col = next;
+          renderDashboard();
+          showToast(`组件宽度已切换为 ${next}/12 列`);
+        });
+
+        el.querySelector('[data-action="sql"]').addEventListener('click', () => {
+          openSqlModal(w);
+        });
+
+        gridCanvas.appendChild(el);
+        renderWidgetContent(w);
+      });
+    }
+
+    function renderWidgetContent(w) {
+      const container = document.getElementById(`body-${w.id}`);
+      if (!container) return;
+
+      if (w.type === 'kpi') {
+        renderKpiWidget(w, container);
+      } else if (w.type === 'bar_vbp') {
+        renderVbpBarChart(w, container);
+      } else if (w.type === 'hbar_carrier') {
+        renderCarrierChart(w, container);
+      } else if (w.type === 'line_forecast') {
+        renderForecastChart(w, container);
+      } else if (w.type === 'table_inventory') {
+        renderInventoryTable(container);
+      } else if (w.type === 'dynamic_chart') {
+        renderDynamicChart(w, container);
+      }
+    }
+
+    function renderKpiWidget(w, container) {
+      const base = REGION_MULT[state.region] || REGION_MULT.ALL;
+      const vbpAdj = VBP_ADJ[state.vbp] || 0;
+      const q4Adj = state.period === 'Q4' ? -1.1 : 0;
+
+      let valText = '', deltaText = '', deltaClass = 'good', footerLeft = '', footerRight = '', sparkData = [];
+      if (w.kpiKey === 'otif') {
+        const val = Math.min(99.5, Math.max(60, base.otif + vbpAdj + q4Adj)).toFixed(1);
+        valText = `${val}%`;
+        deltaClass = val >= 92 ? 'good' : val >= 85 ? 'warn' : 'bad';
+        deltaText = val >= 92 ? '达标 ≥92%' : `低于目标 ${(92 - val).toFixed(1)}%`;
+        footerLeft = '有效订单：4,820 单';
+        footerRight = '目标值：92.0%';
+        sparkData = [91.2, 90.4, 89.8, 88.5, 87.2, 85.9, Number(val)];
+      } else if (w.kpiKey === 'cold') {
+        const val = Math.min(99.8, Math.max(75, base.cold + (state.period === 'Q4' ? 1.4 : 0))).toFixed(1);
+        valText = `${val}%`;
+        deltaClass = val >= 98 ? 'good' : val >= 93 ? 'warn' : 'bad';
+        deltaText = val >= 98 ? 'GSP 合规' : `超温异常 ${(100 - val).toFixed(1)}%`;
+        footerLeft = '2-8°C 发运：1,248 车次';
+        footerRight = 'GSP 红线：98.0%';
+        sparkData = [97.8, 96.5, 95.1, 92.4, 91.8, 93.5, Number(val)];
+      } else if (w.kpiKey === 'nearExp') {
+        const mult = state.vbp === 'VBP' ? 0.58 : state.vbp === 'NON_VBP' ? 0.42 : 1;
+        const val = (base.nearExp * mult).toFixed(0);
+        valText = `¥${val}万`;
+        deltaClass = val > 200 ? 'bad' : 'warn';
+        deltaText = '占总库存 11.8%';
+        footerLeft = '高风险批次：23 批';
+        footerRight = '华北仓占比 44%';
+        sparkData = [290, 315, 340, 380, 420, 460, Number(val)];
+      } else {
+        const val = (base.loss * (state.period === 'Q4' ? 0.34 : 1)).toFixed(1);
+        valText = `¥${val}万`;
+        deltaClass = 'bad';
+        deltaText = '超温报废占 47%';
+        footerLeft = '质量事件：64 起';
+        footerRight = '同比 +18.2%';
+        sparkData = [14, 18, 16, 22, 28, 21, 17];
+      }
+
+      container.innerHTML = `
+        <div class="kpi-value-row">
+          <div class="kpi-value tabular">${valText}</div>
+          <span class="kpi-delta ${deltaClass}">${deltaText}</span>
+        </div>
+        <div class="kpi-spark" id="spark-${w.id}"></div>
+        <div class="kpi-footer tabular">
+          <span>${footerLeft}</span>
+          <span>${footerRight}</span>
+        </div>
+      `;
+
+      const chart = echarts.init(document.getElementById(`spark-${w.id}`));
+      state.chartInstances.set(w.id, chart);
+      const color = deltaClass === 'good' ? '#059669' : deltaClass === 'warn' ? '#D97706' : '#DC2626';
+      chart.setOption({
+        grid: { left: 2, right: 2, top: 4, bottom: 2 },
+        xAxis: { type: 'category', show: false, data: sparkData.map((_, i) => i) },
+        yAxis: { type: 'value', show: false, min: v => v.min * 0.92 },
+        series: [{
+          type: 'line',
+          data: sparkData,
+          smooth: true,
+          symbol: 'none',
+          lineStyle: { width: 2, color },
+          areaStyle: {
+            color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+              { offset: 0, color: color + '28' },
+              { offset: 1, color: color + '02' }
+            ])
+          }
+        }]
+      });
+    }
+
+    function renderVbpBarChart(w, container) {
+      container.innerHTML = `<div class="chart-box" id="chart-${w.id}"></div>`;
+      const chart = echarts.init(document.getElementById(`chart-${w.id}`));
+      state.chartInstances.set(w.id, chart);
+
+      const allRegions = ['华东 EAST', '华南 SOUTH', '华北 NORTH', '华西 WEST'];
+      const vbpVals = [72.4, 83.1, 88.5, 93.2];
+      const nonVbpVals = [91.8, 87.2, 91.4, 94.6];
+
+      const idxMap = { EAST: 0, SOUTH: 1, NORTH: 2, WEST: 3 };
+      const filterIdx = state.region === 'ALL' ? [0,1,2,3] : [idxMap[state.region]];
+      const labels = filterIdx.map(i => allRegions[i]);
+      const series = [];
+
+      if (state.vbp !== 'NON_VBP') {
+        series.push({
+          name: '国家集采 (VBP)',
+          type: 'bar',
+          barMaxWidth: 28,
+          itemStyle: { color: '#2563EB', borderRadius: [4, 4, 0, 0] },
+          data: filterIdx.map(i => vbpVals[i]),
+          markLine: {
+            silent: true,
+            symbol: 'none',
+            lineStyle: { color: '#DC2626', type: 'dashed', width: 1.5 },
+            label: { formatter: '92% 目标线', color: '#DC2626', fontSize: 11, position: 'insideEndTop' },
+            data: [{ yAxis: 92 }]
+          }
+        });
+      }
+      if (state.vbp !== 'VBP') {
+        series.push({
+          name: '非集采品种',
+          type: 'bar',
+          barMaxWidth: 28,
+          itemStyle: { color: '#0D6E6E', borderRadius: [4, 4, 0, 0] },
+          data: filterIdx.map(i => nonVbpVals[i])
+        });
+      }
+
+      chart.setOption({
+        tooltip: { trigger: 'axis', valueFormatter: v => v + '%' },
+        legend: { top: 0, right: 0, textStyle: { fontSize: 11, color: '#475569' } },
+        grid: { left: 42, right: 16, top: 32, bottom: 26 },
+        xAxis: { type: 'category', data: labels, axisLine: { lineStyle: { color: '#CBD5E1' } }, axisLabel: { color: '#475569', fontSize: 11 } },
+        yAxis: { type: 'value', min: 60, max: 100, axisLabel: { formatter: '{value}%', color: '#64748B', fontSize: 11 }, splitLine: { lineStyle: { color: '#F1F5F9' } } },
+        series
+      });
+    }
+
+    function renderCarrierChart(w, container) {
+      container.innerHTML = `<div class="chart-box" id="chart-${w.id}"></div>`;
+      const chart = echarts.init(document.getElementById(`chart-${w.id}`));
+      state.chartInstances.set(w.id, chart);
+
+      const carriers = ['ColdLink Express', '南粤冷运', '国药冷链', '京东医药冷链', '顺丰医药冷链'];
+      const rates = [76.8, 91.5, 96.4, 98.2, 99.4];
+
+      chart.setOption({
+        tooltip: {
+          trigger: 'axis',
+          axisPointer: { type: 'shadow' },
+          formatter: params => {
+            const p = params[0];
+            return `<strong>${p.name}</strong><br/>2-8°C 温控合规率：<b>${p.value}%</b>`;
+          }
+        },
+        grid: { left: 112, right: 34, top: 14, bottom: 24 },
+        xAxis: { type: 'value', min: 70, max: 100, axisLabel: { formatter: '{value}%', color: '#64748B', fontSize: 11 }, splitLine: { lineStyle: { color: '#F1F5F9' } } },
+        yAxis: { type: 'category', data: carriers, axisLine: { show: false }, axisTick: { show: false }, axisLabel: { color: '#334155', fontSize: 11.5 } },
+        series: [{
+          type: 'bar',
+          barWidth: 16,
+          data: rates.map(v => ({
+            value: v,
+            itemStyle: {
+              color: v < 85 ? '#DC2626' : v < 97 ? '#D97706' : '#0D6E6E',
+              borderRadius: [0, 4, 4, 0]
+            }
+          })),
+          label: { show: true, position: 'right', formatter: '{c}%', fontSize: 11, color: '#334155' }
+        }]
+      });
+    }
+
+    function renderForecastChart(w, container) {
+      container.innerHTML = `<div class="chart-box" id="chart-${w.id}"></div>`;
+      const chart = echarts.init(document.getElementById(`chart-${w.id}`));
+      state.chartInstances.set(w.id, chart);
+
+      const months = ['1月','2月','3月','4月','5月','6月','7月','8月','9月','10月','11月','12月'];
+      const bias = state.region === 'NORTH'
+        ? [18, 22, 26, 29, 34, 38, 41, 39, 36, 37, 35, 36.8]
+        : [6, 8, 11, 14, 17, 21, 24, 22, 19, 18, 16, 17.5];
+
+      chart.setOption({
+        tooltip: { trigger: 'axis', valueFormatter: v => (v > 0 ? '+' : '') + v + '%' },
+        grid: { left: 42, right: 16, top: 24, bottom: 26 },
+        xAxis: { type: 'category', data: months, axisLine: { lineStyle: { color: '#CBD5E1' } }, axisLabel: { color: '#64748B', fontSize: 11 } },
+        yAxis: { type: 'value', axisLabel: { formatter: '+{value}%', color: '#64748B', fontSize: 11 }, splitLine: { lineStyle: { color: '#F1F5F9' } } },
+        series: [{
+          name: '预测正偏差 (Bias)',
+          type: 'line',
+          smooth: true,
+          data: bias,
+          itemStyle: { color: '#D97706' },
+          lineStyle: { width: 2.2, color: '#D97706' },
+          areaStyle: {
+            color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+              { offset: 0, color: 'rgba(217, 119, 6, 0.22)' },
+              { offset: 1, color: 'rgba(217, 119, 6, 0.01)' }
+            ])
+          },
+          markLine: {
+            silent: true,
+            symbol: 'none',
+            lineStyle: { color: '#DC2626', type: 'dashed' },
+            label: { formatter: '+20% 积压预警', color: '#DC2626', fontSize: 10.5, position: 'insideEndTop' },
+            data: [{ yAxis: 20 }]
+          }
+        }]
+      });
+    }
+
+    function renderInventoryTable(container) {
+      const rows = [
+        { wh: 'WH-NORTH-01', region: 'NORTH', drug: '司美格鲁肽注射液', vbp: false, status: 'NEAR_EXPIRY', avail: 1420, safety: 600, val: 128.4 },
+        { wh: 'WH-SOUTH-02', region: 'SOUTH', drug: '重组人胰岛素 (2-8°C)', vbp: true, status: 'QUARANTINED', avail: 0, safety: 800, val: 84.6 },
+        { wh: 'WH-EAST-01',  region: 'EAST',  drug: '阿达木单抗 (集采)', vbp: true, status: 'LOW_STOCK', avail: 180, safety: 950, val: 31.2 },
+        { wh: 'WH-NORTH-01', region: 'NORTH', drug: '头孢曲松钠注射剂', vbp: true, status: 'NEAR_EXPIRY', avail: 3850, safety: 1200, val: 86.0 },
+        { wh: 'WH-EAST-01',  region: 'EAST',  drug: '恩替卡韦分散片', vbp: true, status: 'LOW_STOCK', avail: 420, safety: 1100, val: 19.8 },
+        { wh: 'WH-WEST-01',  region: 'WEST',  drug: '阿托伐他汀钙片', vbp: true, status: 'HEALTHY', avail: 2600, safety: 1000, val: 42.5 },
+      ].filter(r =>
+        (state.region === 'ALL' || r.region === state.region) &&
+        (state.vbp === 'ALL' || (state.vbp === 'VBP' ? r.vbp : !r.vbp))
+      );
+
+      const statusMap = {
+        NEAR_EXPIRY: ['近效期积压', 'warning'],
+        QUARANTINED: ['超温隔离', 'critical'],
+        LOW_STOCK:   ['低于安全库存', 'critical'],
+        HEALTHY:     ['健康周转', 'healthy'],
+      };
+
+      container.innerHTML = `
+        <div class="bi-table-wrap">
+          <table class="bi-table">
+            <thead>
+              <tr>
+                <th>仓库编码</th>
+                <th>药品通用名</th>
+                <th>状态预警</th>
+                <th class="num">可用量</th>
+                <th class="num">安全库存</th>
+                <th class="num">货值 (万元)</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rows.map(r => {
+                const [lbl, cls] = statusMap[r.status];
+                return `
+                  <tr>
+                    <td style="font-family:var(--font-mono);font-size:11.5px;">${r.wh}</td>
+                    <td style="font-weight:500;">${r.drug}</td>
+                    <td><span class="status-pill ${cls}">${lbl}</span></td>
+                    <td class="num">${r.avail.toLocaleString()}</td>
+                    <td class="num">${r.safety.toLocaleString()}</td>
+                    <td class="num" style="font-weight:600;">¥${r.val.toFixed(1)}</td>
+                  </tr>
+                `;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    function renderDynamicChart(w, container) {
+      container.innerHTML = `<div class="chart-box" id="chart-${w.id}"></div>`;
+      const chart = echarts.init(document.getElementById(`chart-${w.id}`));
+      state.chartInstances.set(w.id, chart);
+      chart.setOption(buildDynamicOption(w.chartType || 'bar', w.data));
+    }
+
+    function buildDynamicOption(chartType, d) {
+      const palette = ['#0D6E6E', '#2563EB', '#D97706', '#DC2626', '#64748B'];
+      if (chartType === 'donut') {
+        return {
+          tooltip: { trigger: 'item', formatter: `{b}: <b>{c} ${d.unit}</b> ({d}%)` },
+          legend: { bottom: 0, textStyle: { fontSize: 11, color: '#475569' } },
+          series: [{
+            type: 'pie',
+            radius: ['46%', '72%'],
+            center: ['50%', '43%'],
+            itemStyle: { borderRadius: 4, borderColor: '#fff', borderWidth: 2 },
+            label: { show: false },
+            data: d.labels.map((name, i) => ({ name, value: d.values[i], itemStyle: { color: palette[i % palette.length] } }))
+          }]
+        };
+      }
+      if (chartType === 'hbar') {
+        return {
+          tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, valueFormatter: v => v + d.unit },
+          grid: { left: 120, right: 36, top: 10, bottom: 22 },
+          xAxis: { type: 'value', axisLabel: { formatter: `{value}${d.unit}`, fontSize: 11, color: '#64748B' }, splitLine: { lineStyle: { color: '#F1F5F9' } } },
+          yAxis: { type: 'category', data: d.labels, axisLine: { show: false }, axisTick: { show: false }, axisLabel: { fontSize: 11, color: '#334155' } },
+          series: [{
+            name: d.seriesName,
+            type: 'bar',
+            barWidth: 15,
+            data: d.values.map((v, i) => ({ value: v, itemStyle: { color: i === 0 && d.unit === '%' && v < 80 ? '#DC2626' : '#0D6E6E', borderRadius: [0, 4, 4, 0] } })),
+            label: { show: true, position: 'right', formatter: `{c}${d.unit}`, fontSize: 11, color: '#334155' }
+          }]
+        };
+      }
+      if (chartType === 'line') {
+        return {
+          tooltip: { trigger: 'axis', valueFormatter: v => v + d.unit },
+          grid: { left: 42, right: 16, top: 18, bottom: 24 },
+          xAxis: { type: 'category', data: d.labels, axisLine: { lineStyle: { color: '#CBD5E1' } }, axisLabel: { fontSize: 11, color: '#64748B' } },
+          yAxis: { type: 'value', axisLabel: { formatter: `{value}${d.unit}`, fontSize: 11, color: '#64748B' }, splitLine: { lineStyle: { color: '#F1F5F9' } } },
+          series: [{
+            name: d.seriesName,
+            type: 'line',
+            smooth: true,
+            data: d.values,
+            itemStyle: { color: '#2563EB' },
+            lineStyle: { width: 2.2, color: '#2563EB' },
+            areaStyle: { color: 'rgba(37, 99, 235, 0.12)' }
+          }]
+        };
+      }
+      // default vertical bar
+      return {
+        tooltip: { trigger: 'axis', valueFormatter: v => v + d.unit },
+        grid: { left: 42, right: 16, top: 18, bottom: 28 },
+        xAxis: { type: 'category', data: d.labels, axisLine: { lineStyle: { color: '#CBD5E1' } }, axisLabel: { fontSize: 11, color: '#475569' } },
+        yAxis: { type: 'value', axisLabel: { formatter: `{value}${d.unit}`, fontSize: 11, color: '#64748B' }, splitLine: { lineStyle: { color: '#F1F5F9' } } },
+        series: [{
+          name: d.seriesName,
+          type: 'bar',
+          barMaxWidth: 28,
+          data: d.values.map((v, i) => ({ value: v, itemStyle: { color: i === 0 ? '#DC2626' : '#0D6E6E', borderRadius: [4, 4, 0, 0] } }))
+        }]
+      };
+    }
+
+    // ============================================================
+    // 3. AI Copilot Simulation (Auto Ontology Chat -> Pin to Dashboard)
+    // ============================================================
+    const chatBody = document.getElementById('chatBody');
+    const chatInput = document.getElementById('chatInput');
+
+    function resolveAiResponse(question) {
+      const q = question.toLowerCase();
+      if (q.includes('供应商') || q.includes('cmo') || q.includes('supplier')) {
+        return {
+          terms: ['Purchase Order', 'Supplier', 'Supplier OTIF'],
+          summary: '上游供应商中，<strong>恒达生物 CMO (SUP-002)</strong> 准时足量到货率仅 <strong>61.5%</strong>（受 GMP 审计延迟影响），是华东集采断供的核心瓶颈。',
+          widget: { ...CATALOG_WIDGETS[0], source: 'ai' }
+        };
+      }
+      if (q.includes('质量') || q.includes('损失') || q.includes('报废')) {
+        return {
+          terms: ['Quality Event', 'Total Quality Financial Loss'],
+          summary: '累计质量与效期异常损失 <strong>¥136.5 万元</strong>，其中<strong>冷链超温报废 (47.0%)</strong> 与<strong>近效期报损 (31.4%)</strong> 为两大主因。',
+          widget: { ...CATALOG_WIDGETS[1], source: 'ai' }
+        };
+      }
+      if (q.includes('趋势') || q.includes('冷链') || q.includes('超温')) {
+        return {
+          terms: ['Cold Chain Shipment', 'Cold Chain Excursion Rate'],
+          summary: '2-8°C 冷链超温率在 <strong>7-8 月夏季高峰飙升至 11.2%</strong>，华南区 ColdLink Express 承运批次贡献了 68% 的异常事件。',
+          widget: { ...CATALOG_WIDGETS[2], source: 'ai' }
+        };
+      }
+      return {
+        terms: ['Sales Order', 'Drug (VBP)', 'Stockout Rate'],
+        summary: '华东三甲医院集采品种中，<strong>阿达木单抗 (21.4%)</strong> 与<strong>头孢曲松钠 (16.8%)</strong> 缺货率已突破 15% 保供红线。',
+        widget: { ...CATALOG_WIDGETS[3], source: 'ai' }
+      };
+    }
+
+    function sendChat(questionText) {
+      const q = (questionText || chatInput.value).trim();
+      if (!q) return;
+      chatInput.value = '';
+
+      // Append user bubble
+      const uMsg = document.createElement('div');
+      uMsg.className = 'msg';
+      uMsg.innerHTML = `<div class="msg-user">${q}</div>`;
+      chatBody.appendChild(uMsg);
+      chatBody.scrollTop = chatBody.scrollHeight;
+
+      // Loading bubble
+      const loadingEl = document.createElement('div');
+      loadingEl.className = 'msg';
+      loadingEl.innerHTML = `
+        <div class="msg-ai">
+          <div class="ai-steps">
+            <span class="step-chip">检索语义本体 Term…</span>
+            <span class="step-chip">执行 Text-to-SQL…</span>
+          </div>
+          <div style="font-size:12px;color:var(--ink-muted);">正在从 Auto Ontology 获取数据并生成 BI 图表规格…</div>
+        </div>
+      `;
+      chatBody.appendChild(loadingEl);
+      chatBody.scrollTop = chatBody.scrollHeight;
+
+      setTimeout(() => {
+        const res = resolveAiResponse(q);
+        const previewId = 'prev-' + Date.now();
+        let activeChartType = res.widget.chartType || 'bar';
+
+        loadingEl.innerHTML = `
+          <div class="msg-ai">
+            <div class="ai-steps">
+              ${res.terms.map(t => `<span class="step-chip"><span class="ok">✓</span> ${t}</span>`).join('')}
+            </div>
+            <div class="ai-summary">${res.summary}</div>
+            <div class="ai-preview-card">
+              <div class="ai-preview-head">
+                <span class="ai-preview-title">${res.widget.title}</span>
+                <div class="chart-type-pills" id="pills-${previewId}">
+                  <button class="type-pill ${activeChartType === 'bar' ? 'active' : ''}" data-t="bar">柱状</button>
+                  <button class="type-pill ${activeChartType === 'hbar' ? 'active' : ''}" data-t="hbar">条形</button>
+                  <button class="type-pill ${activeChartType === 'line' ? 'active' : ''}" data-t="line">折线</button>
+                  <button class="type-pill ${activeChartType === 'donut' ? 'active' : ''}" data-t="donut">环形</button>
+                </div>
+              </div>
+              <div class="ai-preview-chart" id="${previewId}"></div>
+              <div class="ai-preview-actions">
+                <span style="font-size:11px;color:var(--ink-muted);">已转换为 BI 组件规格</span>
+                <button class="btn btn-sm btn-primary" id="pin-${previewId}">📌 添加到看板</button>
+              </div>
+            </div>
+            <div class="sql-toggle" id="sqltog-${previewId}">▸ 查看 Auto Ontology 生成的 SQL</div>
+            <pre class="sql-code" id="sqlcode-${previewId}">${res.widget.sql}</pre>
+          </div>
+        `;
+
+        const pChart = echarts.init(document.getElementById(previewId));
+        state.previewInstances.set(previewId, pChart);
+        pChart.setOption(buildDynamicOption(activeChartType, res.widget.data));
+
+        // Chart type switcher in preview
+        document.querySelectorAll(`#pills-${previewId} .type-pill`).forEach(btn => {
+          btn.addEventListener('click', () => {
+            document.querySelectorAll(`#pills-${previewId} .type-pill`).forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            activeChartType = btn.dataset.t;
+            pChart.clear();
+            pChart.setOption(buildDynamicOption(activeChartType, res.widget.data));
+          });
+        });
+
+        // SQL toggle
+        document.getElementById(`sqltog-${previewId}`).addEventListener('click', () => {
+          document.getElementById(`sqlcode-${previewId}`).classList.toggle('open');
+        });
+
+        // Pin to dashboard!
+        const pinBtn = document.getElementById(`pin-${previewId}`);
+        pinBtn.addEventListener('click', () => {
+          const newId = 'w-ai-' + Date.now();
+          state.widgets.push({
+            ...res.widget,
+            id: newId,
+            chartType: activeChartType,
+            source: 'ai',
+            col: activeChartType === 'donut' ? 4 : 6,
+          });
+          renderDashboard(newId);
+          pinBtn.textContent = '✓ 已添加到看板';
+          pinBtn.disabled = true;
+          pinBtn.classList.remove('btn-primary');
+          showToast(`已将「${res.widget.title}」添加到看板`);
+          // Scroll canvas to bottom to reveal the newly added widget
+          const scroller = document.querySelector('.canvas-scroll');
+          setTimeout(() => scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'smooth' }), 80);
+        });
+
+        chatBody.scrollTop = chatBody.scrollHeight;
+      }, 650);
+    }
+
+    // ============================================================
+    // 4. UI Interactions, Modals & Filters
+    // ============================================================
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.add('show');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => t.classList.remove('show'), 2400);
+    }
+
+    function openSqlModal(w) {
+      document.getElementById('sqlModalTitle').textContent = `${w.title} · 数据血缘`;
+      document.getElementById('sqlModalDesc').textContent = w.desc || '由 Auto Ontology 语义层编译并验证的指标查询。';
+      document.getElementById('sqlModalCode').textContent = w.sql || '-- No SQL';
+      document.getElementById('sqlModal').classList.add('open');
+    }
+
+    function renderCatalogModal() {
+      const grid = document.getElementById('catalogGrid');
+      grid.innerHTML = CATALOG_WIDGETS.map((c, idx) => `
+        <div class="catalog-card" data-idx="${idx}">
+          <div class="catalog-card-title">${c.title}</div>
+          <div class="catalog-card-desc">${c.desc}</div>
+          <div class="catalog-card-meta">${c.meta}</div>
+        </div>
+      `).join('');
+
+      grid.querySelectorAll('.catalog-card').forEach(card => {
+        card.addEventListener('click', () => {
+          const item = CATALOG_WIDGETS[Number(card.dataset.idx)];
+          const newId = 'w-cat-' + Date.now();
+          state.widgets.push({ ...item, id: newId });
+          document.getElementById('addModal').classList.remove('open');
+          renderDashboard(newId);
+          showToast(`已添加组件「${item.title}」`);
+          const scroller = document.querySelector('.canvas-scroll');
+          setTimeout(() => scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'smooth' }), 80);
+        });
+      });
+    }
+
+    // Event bindings
+    document.getElementById('filterRegion').addEventListener('change', e => {
+      state.region = e.target.value;
+      renderDashboard();
+    });
+    document.getElementById('filterPeriod').addEventListener('change', e => {
+      state.period = e.target.value;
+      renderDashboard();
+    });
+    document.querySelectorAll('#filterVbp .segment-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('#filterVbp .segment-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        state.vbp = btn.dataset.val;
+        renderDashboard();
+      });
+    });
+
+    const toggleEdit = () => {
+      state.editMode = !state.editMode;
+      document.body.classList.toggle('edit-mode', state.editMode);
+      document.getElementById('btnEditMode').classList.toggle('btn-active', state.editMode);
+    };
+    document.getElementById('btnEditMode').addEventListener('click', toggleEdit);
+    document.getElementById('btnDoneEdit').addEventListener('click', toggleEdit);
+
+    const drawer = document.getElementById('copilotDrawer');
+    const toggleCopilot = () => {
+      drawer.classList.toggle('collapsed');
+      setTimeout(() => state.chartInstances.forEach(c => c.resize()), 230);
+    };
+    document.getElementById('btnToggleCopilot').addEventListener('click', toggleCopilot);
+    document.getElementById('btnCloseCopilot').addEventListener('click', toggleCopilot);
+
+    document.getElementById('btnAddWidget').addEventListener('click', () => {
+      renderCatalogModal();
+      document.getElementById('addModal').classList.add('open');
+    });
+    document.getElementById('btnCloseAddModal').addEventListener('click', () => document.getElementById('addModal').classList.remove('open'));
+    document.getElementById('btnCloseSqlModal').addEventListener('click', () => document.getElementById('sqlModal').classList.remove('open'));
+
+    document.getElementById('btnSendChat').addEventListener('click', () => sendChat());
+    chatInput.addEventListener('keydown', e => { if (e.key === 'Enter') sendChat(); });
+    document.querySelectorAll('.quick-chip').forEach(ch => {
+      ch.addEventListener('click', () => sendChat(ch.dataset.q));
+    });
+
+    window.addEventListener('resize', () => {
+      state.chartInstances.forEach(c => c.resize());
+      state.previewInstances.forEach(c => c.resize());
+    });
+
+    // Boot
+    state.widgets = INITIAL_WIDGETS.map(w => ({ ...w }));
+    renderDashboard();
+  </script>
+</body>
+</html>

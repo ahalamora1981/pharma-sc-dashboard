@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RxPulse BI — 医药供应链智能决策驾驶舱</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+
+  <!-- Top Command Bar -->
+  <header class="topbar">
+    <div class="brand-group">
+      <div class="brand-mark">Rx</div>
+      <span class="brand-name">RxPulse BI</span>
+      <span class="brand-divider"></span>
+      <span class="brand-workspace">医药供应链决策驾驶舱</span>
+      <div class="mode-switch" id="modeSwitch" title="一键切换运行模式：本地独立 SQLite（零 Docker）或直连完整 Auto Ontology">
+        <button class="mode-btn active" data-mode="standalone">独立 SQLite</button>
+        <button class="mode-btn" data-mode="auto-ontology">Auto Ontology</button>
+      </div>
+      <span class="conn-pill" id="connPill" title="当前数据源与引擎连接状态">
+        <span class="conn-dot"></span>
+        <span id="connText">正在连接…</span>
+      </span>
+    </div>
+
+    <div class="topbar-actions">
+      <button class="btn" id="btnRefreshAll" title="重新执行全部看板组件的实时 SQL">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+        <span>刷新数据</span>
+      </button>
+      <button class="btn" id="btnAddWidget" title="从 Auto Ontology 认证指标库添加实时组件">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        <span>添加组件</span>
+      </button>
+      <button class="btn" id="btnEditMode" title="拖拽排序、调整列宽或移除组件">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+        <span>编辑布局</span>
+      </button>
+      <button class="btn btn-icon-label" id="btnThemeToggle" title="一键切换浅色 / 深色主题">
+        <span id="themeIcon">🌙</span>
+        <span id="themeLabel">深色</span>
+      </button>
+      <button class="btn btn-primary" id="btnToggleCopilot">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+        <span>AI 语义助手</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Global Cross-Filter Bar -->
+  <div class="filterbar">
+    <div class="filter-group">
+      <div class="filter-item">
+        <span class="filter-label">销售大区</span>
+        <select class="filter-select" id="filterRegion">
+          <option value="ALL">全部大区 (4)</option>
+          <option value="EAST">华东 EAST</option>
+          <option value="SOUTH">华南 SOUTH</option>
+          <option value="NORTH">华北 NORTH</option>
+          <option value="WEST">华西 WEST</option>
+        </select>
+      </div>
+      <div class="filter-item">
+        <span class="filter-label">集采属性</span>
+        <div class="segment-group" id="filterVbp">
+          <button class="segment-btn active" data-val="ALL">全部</button>
+          <button class="segment-btn" data-val="VBP">国家集采 (VBP)</button>
+          <button class="segment-btn" data-val="NON_VBP">非集采</button>
+        </div>
+      </div>
+      <div class="filter-item">
+        <span class="filter-label">统计周期</span>
+        <select class="filter-select" id="filterPeriod">
+          <option value="ALL">2026 全年 (YTD)</option>
+          <option value="Q4">2026 Q4 (10-12月)</option>
+          <option value="H2">2026 下半年 (7-12月)</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="meta-status">
+      <span id="widgetCountLabel" class="tabular">看板组件：0</span>
+      <span class="meta-sep">|</span>
+      <button class="link-btn" id="btnResetLayout" title="恢复默认看板布局">重置默认布局</button>
+    </div>
+  </div>
+
+  <!-- Workspace Split -->
+  <div class="workspace">
+    <!-- Main BI Canvas -->
+    <main class="canvas-scroll" id="canvasScroll">
+      <div class="edit-banner">
+        <span>布局编辑模式：按住卡片左上角手柄可拖拽排序，拖动卡片右边缘可吸附调宽，拖动图表/表格下边缘可切换「标准 / 加高」两档高度。</span>
+        <button class="btn btn-sm btn-primary" id="btnDoneEdit">完成编辑</button>
+      </div>
+      <div class="grid-canvas" id="gridCanvas"></div>
+    </main>
+
+    <!-- Draggable Vertical Splitter -->
+    <div class="copilot-resizer" id="copilotResizer" title="左右拖动调整 AI 助手宽度（双击恢复默认）"></div>
+
+    <!-- Right AI Copilot Drawer -->
+    <aside class="copilot-drawer" id="copilotDrawer">
+      <div class="copilot-header">
+        <div class="copilot-title">
+          <span class="ai-orb">AI</span>
+          <span class="copilot-name">语义分析助手</span>
+        </div>
+        <div style="display:flex;gap:4px;">
+          <button class="ctrl-btn" id="btnNewChat" title="新建对话">＋</button>
+          <button class="ctrl-btn" id="btnCloseCopilot" title="收起助手">✕</button>
+        </div>
+      </div>
+
+      <div class="copilot-body" id="chatBody">
+        <div class="msg" id="welcomeMsg">
+          <div class="msg-ai">
+            <div class="ai-steps">
+              <span class="step-chip"><span class="ok">✓</span> <span id="welcomeEngineLabel">本地 SQLite · 编译态本体</span></span>
+              <span class="step-chip"><span class="ok">✓</span> 语义本体 Text-to-SQL</span>
+            </div>
+            <div class="ai-summary" style="white-space:normal;margin-bottom:0;">提问生成 BI 图表，点击「添加到看板」即以实时查询容器展示。</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="copilot-footer">
+        <div class="prompts-header">
+          <span>业务场景分析模板（点击直接提问）</span>
+          <button class="link-btn" id="btnTogglePrompts">收起</button>
+        </div>
+        <div class="quick-prompts" id="quickPrompts"></div>
+        <div class="chat-input-row">
+          <input class="chat-input" id="chatInput" type="text" placeholder="向 Auto Ontology 提问复杂供应链问题…" />
+          <button class="btn btn-primary" id="btnSendChat">发送</button>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Add Widget Catalog Modal -->
+  <div class="modal-backdrop" id="addModal">
+    <div class="modal modal-lg">
+      <div class="modal-head">
+        <h3>从 Auto Ontology 语义指标库添加实时组件</h3>
+        <button class="ctrl-btn" id="btnCloseAddModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="catalog-tabs" id="catalogTabs">
+          <button class="tab-btn active" data-tab="presets">推荐业务组件</button>
+          <button class="tab-btn" data-tab="analyses">Auto Ontology 自定义分析</button>
+          <button class="tab-btn" data-tab="kpis">Auto Ontology 已认证 KPI</button>
+          <button class="tab-btn" data-tab="ai" id="tabAiLibrary">AI 对话组件</button>
+        </div>
+        <div class="catalog-grid" id="catalogGrid"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SQL Lineage Inspector Modal -->
+  <div class="modal-backdrop" id="sqlModal">
+    <div class="modal modal-lg">
+      <div class="modal-head">
+        <h3 id="sqlModalTitle">实时容器 SQL 与数据血缘</h3>
+        <button class="ctrl-btn" id="btnCloseSqlModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="sql-meta-row" id="sqlModalMeta"></div>
+        <div class="sql-desc" id="sqlModalDesc"></div>
+        <pre class="sql-code open" id="sqlModalCode"></pre>
+      </div>
+    </div>
+  </div>
+
+  <!-- Confirm Delete Modal -->
+  <div class="modal-backdrop" id="confirmModal" style="z-index:75;">
+    <div class="modal" style="max-width:420px;">
+      <div class="modal-head">
+        <h3>确认删除 AI 组件</h3>
+        <button class="ctrl-btn" id="btnCloseConfirmModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="confirm-text" id="confirmModalText"></p>
+        <div class="confirm-actions">
+          <button class="btn" id="btnCancelDelete">取消</button>
+          <button class="btn btn-danger" id="btnConfirmDelete">确认删除</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

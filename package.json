@@ -1,0 +1,13 @@
+{
+  "name": "pharma-sc-dashboard",
+  "version": "1.0.0",
+  "description": "RxPulse BI - Pharmaceutical Supply Chain Intelligent Dashboard connected to NVIDIA Auto Ontology",
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "pg": "^8.13.1"
+  }
+}
