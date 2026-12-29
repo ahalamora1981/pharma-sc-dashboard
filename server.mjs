@@ -636,6 +636,474 @@ app.post('/api/chat/cancel', async (req, res) => {
   }
 });
 
+// ============================================================
+// Hackathon AI Modules: Morning Briefing & What-If Baselines
+// ============================================================
+async function runQueryByMode(mode, sql) {
+  return mode === 'standalone' ? executeSqliteQuery(sql) : await executePostgresQuery(sql);
+}
+
+function buildServerWhere(filters = {}, kind = 'orders') {
+  const allowedRegions = new Set(['EAST', 'SOUTH', 'NORTH', 'WEST']);
+  const region = allowedRegions.has(filters.region) ? filters.region : 'ALL';
+  const vbp = (filters.vbp === 'VBP' || filters.vbp === 'NON_VBP') ? filters.vbp : 'ALL';
+  const period = (filters.period === 'Q4' || filters.period === 'H2') ? filters.period : 'ALL';
+
+  const clauses = [];
+  if (region !== 'ALL') {
+    if (kind === 'orders') clauses.push(`c.region = '${region}'`);
+    if (kind === 'cold' || kind === 'inventory' || kind === 'quality') clauses.push(`w.region = '${region}'`);
+  }
+  if (vbp !== 'ALL') {
+    const flag = vbp === 'VBP' ? '1' : '0';
+    if (kind === 'orders' || kind === 'inventory' || kind === 'quality' || kind === 'forecast') {
+      clauses.push(`d.vbp_flag = ${flag}`);
+    }
+  }
+  if (period !== 'ALL') {
+    const startDate = period === 'Q4' ? '2026-10-01' : '2026-07-01';
+    if (kind === 'orders') clauses.push(`o.order_date >= '${startDate}'`);
+    if (kind === 'cold') clauses.push(`s.ship_date >= '${startDate}'`);
+    if (kind === 'quality') clauses.push(`q.event_date >= '${startDate}'`);
+    if (kind === 'forecast') clauses.push(`f.forecast_month >= '${startDate}'`);
+  }
+  return clauses.length ? ' AND ' + clauses.join(' AND ') : '';
+}
+
+function buildFallbackBriefing(snapshot, filters) {
+  const otif = Number(snapshot.kpis.otifPct ?? 0);
+  const cold = Number(snapshot.kpis.coldPct ?? 0);
+  const nearExp = Number(snapshot.kpis.nearExpWan ?? 0);
+  const loss = Number(snapshot.kpis.qualityLossWan ?? 0);
+
+  // Health score 0-100
+  let score = 100;
+  if (otif < 92) score -= Math.min(30, Math.round((92 - otif) * 1.1));
+  if (cold < 98) score -= Math.min(25, Math.round((98 - cold) * 2.5));
+  if (nearExp > 150) score -= Math.min(20, Math.round((nearExp - 150) / 15));
+  if (loss > 50) score -= Math.min(15, Math.round((loss - 50) / 10));
+  score = Math.max(38, Math.min(99, score));
+
+  const worstVbp = snapshot.worstVbp[0];
+  const worstCarrier = snapshot.worstCarriers[0];
+  const topInv = snapshot.topInventoryRisk[0];
+  const delayedSup = snapshot.delayedSuppliers[0];
+
+  const items = [];
+
+  // Risk 1: VBP OTIF
+  items.push({
+    id: 'risk-vbp',
+    severity: otif < 85 || (worstVbp && Number(worstVbp.otif_pct) < 75) ? 'P0' : 'P1',
+    title: worstVbp
+      ? `${worstVbp.region} 大区集采品种 ${worstVbp.generic_name} 履约告警`
+      : '国家集采 (VBP) 订单交付率偏离目标红线',
+    metricBadge: worstVbp ? `OTIF ${worstVbp.otif_pct}% (目标 ≥92%)` : `OTIF ${otif}%`,
+    fact: worstVbp
+      ? `当前全局 OTIF 为 ${otif}%，其中 ${worstVbp.region} 大区集采品种「${worstVbp.generic_name}」OTIF 仅 ${worstVbp.otif_pct}%（有效订单 ${worstVbp.orders} 笔，缺口明显）。`
+      : `当前医药订单整体 OTIF 为 ${otif}%，低于 92% 行业交付基准线。`,
+    rootCause: delayedSup
+      ? `上游供应商「${delayedSup.supplier_name}」存在 ${delayedSup.delayed_cnt} 笔采购单延误，叠加区域仓安全库存不足导致欠交。`
+      : '区域分仓集采品种安全库存水位偏低，跨仓补货响应滞后。',
+    recommendation: '建议立即启动跨仓紧急调拨，并在沙盘中测算加急运力与违约成本的平衡点。',
+    locateFilter: {
+      region: worstVbp?.region || (filters.region !== 'ALL' ? filters.region : 'EAST'),
+      vbp: 'VBP',
+      widgetId: 'w-chart-vbp',
+    },
+    whatIfScenario: 'vbp',
+  });
+
+  // Risk 2: Cold Chain
+  items.push({
+    id: 'risk-cold',
+    severity: cold < 95 || (worstCarrier && Number(worstCarrier.compliance_pct) < 92) ? 'P0' : 'P1',
+    title: worstCarrier
+      ? `2-8°C 冷链承运商 ${worstCarrier.carrier_name} 超温频发`
+      : '2-8°C 生物制剂冷链温控合规率低于 98% 红线',
+    metricBadge: worstCarrier ? `合规率 ${worstCarrier.compliance_pct}%` : `合规率 ${cold}%`,
+    fact: worstCarrier
+      ? `全局 2-8°C 冷链合规率 ${cold}%，承运商「${worstCarrier.carrier_name}」合规率仅 ${worstCarrier.compliance_pct}%（超温 ${worstCarrier.excursions} 次，平均超温 ${worstCarrier.avg_min ?? 0} 分钟）。`
+      : `2-8°C 冷链温控合规率为 ${cold}%，低于 GSP 98% 红线要求。`,
+    rootCause: '部分冷链线路干冰/主动温控箱保障不足，导致高货值生物制剂存在超温报废风险。',
+    recommendation: '建议将低合规承运商的部分生物制剂运力切换至高合规承运商，并在沙盘测算运费增量与报废止损。',
+    locateFilter: {
+      region: filters.region || 'ALL',
+      vbp: 'ALL',
+      widgetId: 'w-chart-cold',
+    },
+    whatIfScenario: 'cold',
+  });
+
+  // Risk 3: Near-Expiry / Inventory
+  items.push({
+    id: 'risk-expiry',
+    severity: nearExp > 150 ? 'P1' : 'P2',
+    title: topInv
+      ? `${topInv.wh_code} 仓「${topInv.generic_name}」效期与隔离风险积压`
+      : '仓网近效期风险库存与预测偏差监控',
+    metricBadge: `近效期货值 ¥${nearExp}万`,
+    fact: topInv
+      ? `当前近效期风险货值 ¥${nearExp}万、质量异常总损失 ¥${loss}万；${topInv.wh_code} 仓「${topInv.generic_name}」（${topInv.inv_status}）单品风险货值达 ¥${topInv.value_wan}万。`
+      : `当前近效期风险库存货值 ¥${nearExp}万，质量与效期异常总损失 ¥${loss}万。`,
+    rootCause: '前期 S&OP 需求预测正偏差叠加部分批次 QA 隔离，压缩了医院端可接受的剩余效期窗口。',
+    recommendation: '建议对近效期批次执行 FEFO 优先出库与渠道折价清库，并同步压降下季度预测正偏差。',
+    locateFilter: {
+      region: filters.region || 'ALL',
+      vbp: 'ALL',
+      widgetId: 'w-table-alerts',
+    },
+    whatIfScenario: 'expiry',
+  });
+
+  const scopeLabel = filters.region && filters.region !== 'ALL' ? `${filters.region}大区` : '全网';
+  const executiveSummary = `${scopeLabel}医药供应链今日健康度 ${score} 分：订单 OTIF ${otif}%、2-8℃冷链合规率 ${cold}%、近效期风险货值 ¥${nearExp}万。当前首要战役是拉回集采断供缺口与治理低合规冷链承运商。`;
+  const voiceScript = `各位管理层早上好，这是 Infosys 医药供应链今日 AI 晨会巡检战报。当前${scopeLabel}供应链综合健康度 ${score} 分。第一项核心风险，订单 OTIF 交付率为百分之 ${otif}，${worstVbp ? `其中 ${worstVbp.region} 大区集采品种 ${worstVbp.generic_name} 仅百分之 ${worstVbp.otif_pct}，建议优先启动跨仓调拨。` : '低于百分之九十二目标线。'}第二项风险，2到8度冷链合规率为百分之 ${cold}，${worstCarrier ? `承运商 ${worstCarrier.carrier_name} 超温 ${worstCarrier.excursions} 次，建议在决策沙盘中评估运力切换方案。` : '需重点排查超温线路。'}第三项风险，近效期风险库存货值 ${nearExp} 万元，建议尽快启动折价清库与预测纠偏。播报完毕，请点击下方按钮进入沙盘推演。`;
+
+  return {
+    healthScore: score,
+    executiveSummary,
+    voiceScript,
+    items,
+  };
+}
+
+app.post('/api/briefing', async (req, res) => {
+  const mode = resolveMode(req);
+  const filters = {
+    region: req.body?.region || 'ALL',
+    vbp: req.body?.vbp || 'ALL',
+    period: req.body?.period || 'ALL',
+  };
+  const start = Date.now();
+
+  try {
+    const wOrders = buildServerWhere(filters, 'orders');
+    const wCold = buildServerWhere(filters, 'cold');
+    const wInv = buildServerWhere(filters, 'inventory');
+    const wQual = buildServerWhere(filters, 'quality');
+
+    const [kpiOrders, kpiCold, kpiInv, kpiQual, worstVbpRes, worstCarriersRes, topInvRes, delayedSupRes] = await Promise.all([
+      runQueryByMode(mode, `
+        SELECT
+          ROUND(AVG(CASE WHEN o.is_on_time = 1 AND o.is_in_full = 1 THEN 100.0 ELSE 0.0 END), 1) AS otif_pct,
+          COUNT(*) AS total_orders,
+          SUM(CASE WHEN o.order_status IN ('BACKORDERED', 'PARTIAL_FULFILLED') THEN 1 ELSE 0 END) AS shortfall_orders
+        FROM ops_sales_orders o
+        JOIN mdm_customers c ON c.customer_id = o.customer_id
+        JOIN mdm_drugs d ON d.drug_id = o.drug_id
+        WHERE o.order_status <> 'CANCELLED' ${wOrders}
+      `),
+      runQueryByMode(mode, `
+        SELECT
+          ROUND(AVG(CASE WHEN s.temp_excursion_flag = 0 THEN 100.0 ELSE 0.0 END), 1) AS cold_pct,
+          COUNT(*) AS total_shipments,
+          SUM(CASE WHEN s.temp_excursion_flag = 1 THEN 1 ELSE 0 END) AS excursion_cnt
+        FROM ops_cold_chain_shipments s
+        JOIN mdm_warehouses w ON w.warehouse_id = s.warehouse_id
+        WHERE s.required_temp_range = '2-8C' ${wCold}
+      `),
+      runQueryByMode(mode, `
+        SELECT
+          ROUND(COALESCE(SUM(CASE WHEN i.inv_status = 'NEAR_EXPIRY' THEN i.inventory_value ELSE 0 END), 0) / 10000.0, 1) AS near_exp_wan,
+          COUNT(CASE WHEN i.inv_status = 'NEAR_EXPIRY' THEN 1 END) AS near_exp_lots,
+          ROUND(COALESCE(SUM(CASE WHEN i.inv_status = 'QUARANTINED' THEN i.inventory_value ELSE 0 END), 0) / 10000.0, 1) AS quarantined_wan
+        FROM scm_inventory_snapshots i
+        JOIN mdm_warehouses w ON w.warehouse_id = i.warehouse_id
+        JOIN mdm_drugs d ON d.drug_id = i.drug_id
+        WHERE 1=1 ${wInv}
+      `),
+      runQueryByMode(mode, `
+        SELECT
+          ROUND(COALESCE(SUM(q.financial_loss), 0) / 10000.0, 1) AS loss_wan,
+          COUNT(*) AS event_cnt
+        FROM ops_quality_events q
+        JOIN mdm_warehouses w ON w.warehouse_id = q.warehouse_id
+        JOIN mdm_drugs d ON d.drug_id = q.drug_id
+        WHERE 1=1 ${wQual}
+      `),
+      runQueryByMode(mode, `
+        SELECT
+          c.region,
+          d.generic_name,
+          COUNT(*) AS orders,
+          ROUND(AVG(CASE WHEN o.is_on_time = 1 AND o.is_in_full = 1 THEN 100.0 ELSE 0.0 END), 1) AS otif_pct
+        FROM ops_sales_orders o
+        JOIN mdm_customers c ON c.customer_id = o.customer_id
+        JOIN mdm_drugs d ON d.drug_id = o.drug_id
+        WHERE o.order_status <> 'CANCELLED' AND d.vbp_flag = 1 ${wOrders}
+        GROUP BY c.region, d.generic_name
+        HAVING COUNT(*) >= 3
+        ORDER BY otif_pct ASC
+        LIMIT 3
+      `),
+      runQueryByMode(mode, `
+        SELECT
+          s.carrier_name,
+          COUNT(*) AS shipments,
+          SUM(CASE WHEN s.temp_excursion_flag = 1 THEN 1 ELSE 0 END) AS excursions,
+          ROUND(AVG(CASE WHEN s.temp_excursion_flag = 0 THEN 100.0 ELSE 0.0 END), 1) AS compliance_pct,
+          ROUND(AVG(CASE WHEN s.temp_excursion_flag = 1 THEN s.excursion_duration_min END), 0) AS avg_min
+        FROM ops_cold_chain_shipments s
+        JOIN mdm_warehouses w ON w.warehouse_id = s.warehouse_id
+        WHERE s.required_temp_range = '2-8C' ${wCold}
+        GROUP BY s.carrier_name
+        ORDER BY compliance_pct ASC
+        LIMIT 3
+      `),
+      runQueryByMode(mode, `
+        SELECT
+          w.wh_code,
+          w.region,
+          d.generic_name,
+          i.inv_status,
+          ROUND(SUM(i.inventory_value) / 10000.0, 1) AS value_wan
+        FROM scm_inventory_snapshots i
+        JOIN mdm_warehouses w ON w.warehouse_id = i.warehouse_id
+        JOIN mdm_drugs d ON d.drug_id = i.drug_id
+        WHERE i.inv_status IN ('NEAR_EXPIRY', 'QUARANTINED') ${wInv}
+        GROUP BY w.wh_code, w.region, d.generic_name, i.inv_status
+        ORDER BY value_wan DESC
+        LIMIT 3
+      `),
+      runQueryByMode(mode, `
+        SELECT
+          s.supplier_name,
+          COUNT(*) AS delayed_cnt
+        FROM scm_purchase_orders po
+        JOIN mdm_suppliers s ON s.supplier_id = po.supplier_id
+        WHERE po.po_status = 'DELAYED'
+        GROUP BY s.supplier_name
+        ORDER BY delayed_cnt DESC
+        LIMIT 3
+      `),
+    ]);
+
+    const snapshot = {
+      kpis: {
+        otifPct: kpiOrders.rows[0]?.otif_pct ?? 0,
+        totalOrders: kpiOrders.rows[0]?.total_orders ?? 0,
+        shortfallOrders: kpiOrders.rows[0]?.shortfall_orders ?? 0,
+        coldPct: kpiCold.rows[0]?.cold_pct ?? 0,
+        totalShipments: kpiCold.rows[0]?.total_shipments ?? 0,
+        excursionCnt: kpiCold.rows[0]?.excursion_cnt ?? 0,
+        nearExpWan: kpiInv.rows[0]?.near_exp_wan ?? 0,
+        nearExpLots: kpiInv.rows[0]?.near_exp_lots ?? 0,
+        quarantinedWan: kpiInv.rows[0]?.quarantined_wan ?? 0,
+        qualityLossWan: kpiQual.rows[0]?.loss_wan ?? 0,
+        qualityEvents: kpiQual.rows[0]?.event_cnt ?? 0,
+      },
+      worstVbp: worstVbpRes.rows,
+      worstCarriers: worstCarriersRes.rows,
+      topInventoryRisk: topInvRes.rows,
+      delayedSuppliers: delayedSupRes.rows,
+    };
+
+    const fallback = buildFallbackBriefing(snapshot, filters);
+    let finalBriefing = { ...fallback, engine: 'rule-fallback' };
+
+    // Try LLM executive polish with a strict 12s timeout so demo never hangs
+    try {
+      const llmPrompt = `你是 Infosys 医药供应链首席决策官的 AI 晨会巡检官。请基于以下刚刚从数据库实时拉取的指标快照，润色一份专业、犀利、简洁的晨会战报 JSON。
+严格基于真实数字，严禁编造数据！
+
+【当前筛选范围】大区=${filters.region}, 集采=${filters.vbp}, 周期=${filters.period}
+【实时数据快照】
+${JSON.stringify(snapshot)}
+
+【基础结构参考】
+${JSON.stringify({
+  healthScore: fallback.healthScore,
+  executiveSummary: fallback.executiveSummary,
+  voiceScript: fallback.voiceScript,
+  items: fallback.items.map(({ id, severity, title, metricBadge, fact, rootCause, recommendation }) => ({
+    id, severity, title, metricBadge, fact, rootCause, recommendation,
+  })),
+})}
+
+请只返回一个 JSON 对象，字段必须完全包含：
+{
+  "executiveSummary": "60字以内高管总览一句话",
+  "voiceScript": "160字以内适合语音播报的流畅中文口语晨会简报（不要带特殊符号如%请写百分之）",
+  "items": [
+    { "id": "risk-vbp", "severity": "P0|P1|P2", "title": "18字内标题", "metricBadge": "简短核心数字", "fact": "45字内量化事实", "rootCause": "45字内跨表根因", "recommendation": "40字内行动建议" },
+    { "id": "risk-cold", ... },
+    { "id": "risk-expiry", ... }
+  ]
+}`;
+
+      const llmRaw = await Promise.race([
+        callStandaloneLlm([
+          { role: 'system', content: '你只输出合法 JSON，不输出任何额外解释或 markdown 标记。' },
+          { role: 'user', content: llmPrompt },
+        ], `briefing-${Date.now()}`),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('Briefing LLM timeout')), 12000)),
+      ]);
+
+      const parsed = extractJsonObject(llmRaw);
+      if (parsed && Array.isArray(parsed.items) && parsed.items.length >= 2) {
+        const mergedItems = fallback.items.map((base) => {
+          const hit = parsed.items.find((x) => x.id === base.id) || {};
+          return {
+            ...base,
+            severity: ['P0', 'P1', 'P2'].includes(hit.severity) ? hit.severity : base.severity,
+            title: hit.title || base.title,
+            metricBadge: hit.metricBadge || base.metricBadge,
+            fact: hit.fact || base.fact,
+            rootCause: hit.rootCause || base.rootCause,
+            recommendation: hit.recommendation || base.recommendation,
+          };
+        });
+        finalBriefing = {
+          healthScore: fallback.healthScore,
+          executiveSummary: parsed.executiveSummary || fallback.executiveSummary,
+          voiceScript: parsed.voiceScript || fallback.voiceScript,
+          items: mergedItems,
+          engine: 'llm',
+        };
+      }
+    } catch (llmErr) {
+      console.warn(`[briefing] LLM fallback used: ${llmErr.message}`);
+    }
+
+    res.json({
+      ...finalBriefing,
+      snapshot,
+      filters,
+      mode,
+      durationMs: Date.now() - start,
+      generatedAt: new Date().toISOString(),
+    });
+  } catch (err) {
+    res.status(500).json({ error: `生成晨会战报失败: ${err.message}` });
+  }
+});
+
+app.get('/api/whatif/baseline', async (req, res) => {
+  const mode = resolveMode(req);
+  const filters = {
+    region: req.query?.region || 'ALL',
+    vbp: req.query?.vbp || 'ALL',
+    period: req.query?.period || 'ALL',
+  };
+
+  try {
+    const wOrders = buildServerWhere(filters, 'orders');
+    const wCold = buildServerWhere(filters, 'cold');
+    const wInv = buildServerWhere(filters, 'inventory');
+    const wForecast = buildServerWhere(filters, 'forecast');
+
+    const [vbpSummaryRes, vbpByRegionRes, coldSummaryRes, coldCarriersRes, coldScrapRes, expirySummaryRes, expiryTopRes, forecastRes] = await Promise.all([
+      runQueryByMode(mode, `
+        SELECT
+          COUNT(*) AS total_orders,
+          SUM(CASE WHEN o.is_on_time = 1 AND o.is_in_full = 1 THEN 1 ELSE 0 END) AS otif_orders,
+          ROUND(AVG(CASE WHEN o.is_on_time = 1 AND o.is_in_full = 1 THEN 100.0 ELSE 0.0 END), 1) AS otif_pct,
+          SUM(CASE WHEN o.ordered_qty > o.delivered_qty THEN (o.ordered_qty - o.delivered_qty) ELSE 0 END) AS shortfall_qty,
+          ROUND(COALESCE(SUM(CASE WHEN o.ordered_qty > o.delivered_qty THEN (o.ordered_qty - o.delivered_qty) * d.unit_price ELSE 0 END), 0) / 10000.0, 2) AS shortfall_value_wan
+        FROM ops_sales_orders o
+        JOIN mdm_customers c ON c.customer_id = o.customer_id
+        JOIN mdm_drugs d ON d.drug_id = o.drug_id
+        WHERE o.order_status <> 'CANCELLED' AND d.vbp_flag = 1 ${wOrders}
+      `),
+      runQueryByMode(mode, `
+        SELECT
+          c.region,
+          COUNT(*) AS total_orders,
+          SUM(CASE WHEN o.is_on_time = 1 AND o.is_in_full = 1 THEN 1 ELSE 0 END) AS otif_orders,
+          ROUND(AVG(CASE WHEN o.is_on_time = 1 AND o.is_in_full = 1 THEN 100.0 ELSE 0.0 END), 1) AS otif_pct
+        FROM ops_sales_orders o
+        JOIN mdm_customers c ON c.customer_id = o.customer_id
+        JOIN mdm_drugs d ON d.drug_id = o.drug_id
+        WHERE o.order_status <> 'CANCELLED' AND d.vbp_flag = 1 ${wOrders}
+        GROUP BY c.region
+        ORDER BY c.region
+      `),
+      runQueryByMode(mode, `
+        SELECT
+          COUNT(*) AS total_shipments,
+          SUM(CASE WHEN s.temp_excursion_flag = 1 THEN 1 ELSE 0 END) AS excursions,
+          ROUND(AVG(CASE WHEN s.temp_excursion_flag = 0 THEN 100.0 ELSE 0.0 END), 1) AS compliance_pct,
+          ROUND(AVG(s.freight_cost), 1) AS avg_freight
+        FROM ops_cold_chain_shipments s
+        JOIN mdm_warehouses w ON w.warehouse_id = s.warehouse_id
+        WHERE s.required_temp_range = '2-8C' ${wCold}
+      `),
+      runQueryByMode(mode, `
+        SELECT
+          s.carrier_name,
+          COUNT(*) AS shipments,
+          SUM(CASE WHEN s.temp_excursion_flag = 1 THEN 1 ELSE 0 END) AS excursions,
+          ROUND(AVG(CASE WHEN s.temp_excursion_flag = 0 THEN 100.0 ELSE 0.0 END), 1) AS compliance_pct,
+          ROUND(AVG(s.freight_cost), 1) AS avg_freight
+        FROM ops_cold_chain_shipments s
+        JOIN mdm_warehouses w ON w.warehouse_id = s.warehouse_id
+        WHERE s.required_temp_range = '2-8C' ${wCold}
+        GROUP BY s.carrier_name
+        ORDER BY compliance_pct ASC
+      `),
+      runQueryByMode(mode, `
+        SELECT ROUND(COALESCE(SUM(financial_loss), 0) / 10000.0, 2) AS scrap_loss_wan
+        FROM ops_quality_events
+        WHERE event_type = 'TEMP_EXCURSION_SCRAP'
+      `),
+      runQueryByMode(mode, `
+        SELECT
+          ROUND(COALESCE(SUM(CASE WHEN i.inv_status = 'NEAR_EXPIRY' THEN i.inventory_value ELSE 0 END), 0) / 10000.0, 2) AS near_exp_wan,
+          COUNT(CASE WHEN i.inv_status = 'NEAR_EXPIRY' THEN 1 END) AS near_exp_lots,
+          ROUND(COALESCE(SUM(CASE WHEN i.inv_status = 'QUARANTINED' THEN i.inventory_value ELSE 0 END), 0) / 10000.0, 2) AS quarantined_wan,
+          ROUND(COALESCE(SUM(i.inventory_value), 0) / 10000.0, 2) AS total_inv_wan
+        FROM scm_inventory_snapshots i
+        JOIN mdm_warehouses w ON w.warehouse_id = i.warehouse_id
+        JOIN mdm_drugs d ON d.drug_id = i.drug_id
+        WHERE 1=1 ${wInv}
+      `),
+      runQueryByMode(mode, `
+        SELECT
+          w.wh_code,
+          d.generic_name,
+          ROUND(SUM(i.inventory_value) / 10000.0, 1) AS value_wan
+        FROM scm_inventory_snapshots i
+        JOIN mdm_warehouses w ON w.warehouse_id = i.warehouse_id
+        JOIN mdm_drugs d ON d.drug_id = i.drug_id
+        WHERE i.inv_status = 'NEAR_EXPIRY' ${wInv}
+        GROUP BY w.wh_code, d.generic_name
+        ORDER BY value_wan DESC
+        LIMIT 5
+      `),
+      runQueryByMode(mode, `
+        SELECT
+          ROUND(SUM(f.forecast_qty - f.actual_demand_qty) * 1.0 / NULLIF(SUM(f.actual_demand_qty), 0) * 100.0, 1) AS forecast_bias_pct
+        FROM scm_demand_forecasts f
+        JOIN mdm_drugs d ON d.drug_id = f.drug_id
+        WHERE 1=1 ${wForecast}
+      `),
+    ]);
+
+    res.json({
+      mode,
+      filters,
+      vbp: {
+        summary: vbpSummaryRes.rows[0] || {},
+        byRegion: vbpByRegionRes.rows,
+      },
+      cold: {
+        summary: coldSummaryRes.rows[0] || {},
+        carriers: coldCarriersRes.rows,
+        scrapLossWan: coldScrapRes.rows[0]?.scrap_loss_wan ?? 0,
+      },
+      expiry: {
+        summary: expirySummaryRes.rows[0] || {},
+        topItems: expiryTopRes.rows,
+        forecastBiasPct: forecastRes.rows[0]?.forecast_bias_pct ?? 0,
+      },
+      fetchedAt: new Date().toISOString(),
+    });
+  } catch (err) {
+    res.status(500).json({ error: `拉取沙盘基数失败: ${err.message}` });
+  }
+});
+
 app.listen(PORT, () => {
   console.log(`Infosys Pharma SC Dashboard listening on http://localhost:${PORT}`);
   console.log(`Default Mode: ${activeMode} | SQLite: ${sqliteDb ? 'READY' : 'MISSING'} | LLM: ${LLM_MODEL || 'NOT SET'}`);

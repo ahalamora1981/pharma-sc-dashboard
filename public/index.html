@@ -28,30 +28,54 @@
       </div>
       <span class="conn-pill" id="connPill" title="当前数据源与引擎连接状态">
         <span class="conn-dot"></span>
-        <span id="connText">正在连接…</span>
+        <span id="connText">连接中</span>
       </span>
     </div>
 
     <div class="topbar-actions">
-      <button class="btn" id="btnRefreshAll" title="重新执行全部看板组件的实时 SQL">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
-        <span>刷新数据</span>
+      <button class="btn btn-icon-only" id="btnRefreshAll" title="重新执行全部看板组件的实时 SQL">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
       </button>
-      <button class="btn" id="btnAddWidget" title="从 Auto Ontology 认证指标库添加实时组件">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-        <span>添加组件</span>
-      </button>
-      <button class="btn" id="btnEditMode" title="拖拽排序、调整列宽或移除组件">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
-        <span>编辑布局</span>
-      </button>
-      <button class="btn btn-icon-label" id="btnThemeToggle" title="一键切换浅色 / 深色主题">
+      <button class="btn btn-icon-only" id="btnThemeToggle" title="一键切换浅色 / 深色主题">
         <span id="themeIcon">🌙</span>
-        <span id="themeLabel">深色</span>
+      </button>
+
+      <div class="dropdown-wrap" id="boardMenuWrap">
+        <button class="btn" id="btnBoardMenu" title="看板管理：添加组件、编辑布局、重置">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+          <span>看板</span>
+          <svg class="caret-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg>
+        </button>
+        <div class="dropdown-menu" id="boardMenu">
+          <button class="dropdown-item" id="btnAddWidget">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            <span>添加组件</span>
+          </button>
+          <button class="dropdown-item" id="btnEditMode">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+            <span id="editModeMenuLabel">编辑布局</span>
+          </button>
+          <div class="dropdown-sep"></div>
+          <button class="dropdown-item" id="btnResetLayoutMenu">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
+            <span>重置默认布局</span>
+          </button>
+        </div>
+      </div>
+
+      <span class="topbar-sep"></span>
+
+      <button class="btn btn-ai-accent" id="btnBriefing" title="AI 扫描全局实时指标，生成今日晨会风险战报与语音播报">
+        <span class="btn-spark">✨</span>
+        <span>AI 巡检</span>
+      </button>
+      <button class="btn btn-sim-accent" id="btnWhatIf" title="基于真实库基数进行 What-If 决策沙盘推演与 AI 寻优">
+        <span class="btn-spark">⚡</span>
+        <span>决策沙盘</span>
       </button>
       <button class="btn btn-primary" id="btnToggleCopilot">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-        <span>AI 语义助手</span>
+        <span>AI 助手</span>
       </button>
     </div>
   </header>
@@ -177,6 +201,84 @@
         <div class="sql-meta-row" id="sqlModalMeta"></div>
         <div class="sql-desc" id="sqlModalDesc"></div>
         <pre class="sql-code open" id="sqlModalCode"></pre>
+      </div>
+    </div>
+  </div>
+
+  <!-- AI Morning Briefing Modal -->
+  <div class="modal-backdrop" id="briefingModal">
+    <div class="modal modal-briefing">
+      <div class="modal-head">
+        <div class="briefing-head-title">
+          <span class="ai-orb sm">AI</span>
+          <div>
+            <h3>今日医药供应链 · AI 晨会巡检战报</h3>
+            <span class="briefing-meta" id="briefingMeta">基于当前筛选范围实时采集</span>
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <button class="btn btn-sm" id="btnRegenerateBriefing" title="重新巡检">↻ 重新巡检</button>
+          <button class="ctrl-btn" id="btnCloseBriefing">✕</button>
+        </div>
+      </div>
+      <div class="modal-body briefing-body" id="briefingBody">
+        <div class="briefing-loading">
+          <div class="scan-pulse"></div>
+          <p>正在巡检全网实时指标与跨表异常…</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- What-If Decision Sandbox Modal -->
+  <div class="modal-backdrop" id="whatIfModal">
+    <div class="modal modal-whatif">
+      <div class="modal-head">
+        <div class="briefing-head-title">
+          <span class="sim-orb">⚡</span>
+          <div>
+            <h3>What-If 供应链决策沙盘</h3>
+            <span class="briefing-meta" id="whatIfMeta">实时拉取数据库基数 · 毫秒级推演</span>
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <button class="btn btn-sm btn-ai-accent" id="btnAutoOptimize" title="AI 根据当前约束自动寻找净收益最优解">✨ AI 推荐最优平衡点</button>
+          <button class="btn btn-sm" id="btnResetWhatIf" title="恢复基准参数">↺ 重置基准</button>
+          <button class="ctrl-btn" id="btnCloseWhatIf">✕</button>
+        </div>
+      </div>
+      <div class="modal-body whatif-body">
+        <div class="catalog-tabs whatif-tabs" id="whatIfTabs">
+          <button class="tab-btn active" data-scenario="vbp">📦 集采断供跨仓调拨</button>
+          <button class="tab-btn" data-scenario="cold">❄️ 2-8°C 冷链承运商切换</button>
+          <button class="tab-btn" data-scenario="expiry">⏳ 近效期清库与预测纠偏</button>
+        </div>
+
+        <div class="whatif-grid">
+          <!-- Left: Decision Levers -->
+          <div class="whatif-controls">
+            <div class="whatif-panel-title" id="whatIfScenarioTitle">决策参数调节</div>
+            <p class="whatif-panel-desc" id="whatIfScenarioDesc"></p>
+            <div class="slider-list" id="whatIfSliders"></div>
+            <div class="whatif-baseline-box" id="whatIfBaselineBox"></div>
+          </div>
+
+          <!-- Right: Live Projection & Chart -->
+          <div class="whatif-results">
+            <div class="whatif-kpis" id="whatIfKpis"></div>
+            <div class="whatif-chart-card">
+              <div class="whatif-chart-head">
+                <span id="whatIfChartTitle">现状 vs 推演对比</span>
+                <span class="whatif-target-badge" id="whatIfTargetBadge"></span>
+              </div>
+              <div class="whatif-chart-box" id="whatIfChartBox"></div>
+            </div>
+            <div class="whatif-advice-bar">
+              <div class="whatif-advice-text" id="whatIfAdvice">拖动左侧滑块或点击「AI 推荐最优平衡点」查看推演结论。</div>
+              <button class="btn btn-sm btn-primary" id="btnCopyWhatIf">📋 复制决策方案</button>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   </div>

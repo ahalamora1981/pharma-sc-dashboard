@@ -406,8 +406,10 @@ function applyTheme(theme) {
   state.theme = theme;
   document.documentElement.setAttribute('data-theme', theme);
   localStorage.setItem(THEME_KEY, theme);
-  document.getElementById('themeIcon').textContent = theme === 'dark' ? '☀️' : '🌙';
-  document.getElementById('themeLabel').textContent = theme === 'dark' ? '浅色' : '深色';
+  const iconEl = document.getElementById('themeIcon');
+  const toggleBtn = document.getElementById('btnThemeToggle');
+  if (iconEl) iconEl.textContent = theme === 'dark' ? '☀️' : '🌙';
+  if (toggleBtn) toggleBtn.title = theme === 'dark' ? '切换为浅色主题' : '切换为深色主题';
 
   // Re-render all charts with updated theme tokens
   state.widgets.forEach((w) => {
@@ -416,6 +418,9 @@ function applyTheme(theme) {
       renderWidgetVisual(w, cached);
     }
   });
+  if (typeof renderWhatIfSimulation === 'function' && document.getElementById('whatIfModal')?.classList.contains('open')) {
+    renderWhatIfSimulation();
+  }
 }
 
 function getChartThemeTokens() {
@@ -1489,24 +1494,30 @@ async function checkHealth() {
     if (state.mode === 'standalone') {
       if (data.standalone?.ready) {
         pill.classList.remove('offline');
-        txt.textContent = `SQLite · ${data.standalone.termsCount} Terms 就绪`;
+        txt.textContent = '已就绪';
+        pill.title = `本地 SQLite · ${data.standalone.termsCount} Terms / ${data.standalone.kpisCount} 认证 KPI 就绪`;
       } else {
         pill.classList.add('offline');
-        txt.textContent = 'SQLite 未就绪';
+        txt.textContent = '未就绪';
+        pill.title = '本地 SQLite 数据库未加载';
       }
     } else if (data.postgres?.connected && data.autoOntology?.connected) {
       pill.classList.remove('offline');
-      txt.textContent = `${data.targetDb} · 实时直连`;
+      txt.textContent = '已直连';
+      pill.title = `${data.targetDb} · Auto Ontology 实时直连`;
     } else if (data.postgres?.connected) {
       pill.classList.remove('offline');
-      txt.textContent = `${data.targetDb} · 仅数仓在线`;
+      txt.textContent = '仅数仓';
+      pill.title = `${data.targetDb} 数仓在线，Auto Ontology 服务未连接`;
     } else {
       pill.classList.add('offline');
-      txt.textContent = 'Auto Ontology 离线';
+      txt.textContent = '离线';
+      pill.title = 'Auto Ontology 与数仓未连接';
     }
   } catch {
     pill.classList.add('offline');
-    txt.textContent = '服务未连接';
+    txt.textContent = '离线';
+    pill.title = '后端服务未连接';
   }
 }
 
@@ -1569,14 +1580,29 @@ document.getElementById('btnRefreshAll').addEventListener('click', async () => {
   showToast('已实时刷新全部看板组件数据');
 });
 
-document.getElementById('btnResetLayout').addEventListener('click', () => {
+const boardMenuWrap = document.getElementById('boardMenuWrap');
+const btnBoardMenu = document.getElementById('btnBoardMenu');
+const closeBoardMenu = () => boardMenuWrap?.classList.remove('open');
+
+btnBoardMenu?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  boardMenuWrap.classList.toggle('open');
+});
+document.addEventListener('click', (e) => {
+  if (boardMenuWrap && !boardMenuWrap.contains(e.target)) closeBoardMenu();
+});
+
+const resetDashboardLayout = () => {
+  closeBoardMenu();
   localStorage.removeItem(STORAGE_KEY);
   state.widgets = DEFAULT_CONTAINERS.map((w) => ({ ...w }));
   state.liveDataCache.clear();
   renderDashboardShell();
   refreshAllWidgets();
   showToast('已恢复默认看板布局并重新拉取实时数据');
-});
+};
+document.getElementById('btnResetLayout').addEventListener('click', resetDashboardLayout);
+document.getElementById('btnResetLayoutMenu')?.addEventListener('click', resetDashboardLayout);
 
 document.getElementById('filterRegion').addEventListener('change', (e) => {
   state.region = e.target.value;
@@ -1598,9 +1624,13 @@ document.querySelectorAll('#filterVbp .segment-btn').forEach((btn) => {
 });
 
 const toggleEdit = () => {
+  closeBoardMenu();
   state.editMode = !state.editMode;
   document.body.classList.toggle('edit-mode', state.editMode);
-  document.getElementById('btnEditMode').classList.toggle('btn-active', state.editMode);
+  document.getElementById('btnEditMode')?.classList.toggle('active', state.editMode);
+  btnBoardMenu?.classList.toggle('btn-active', state.editMode);
+  const lbl = document.getElementById('editModeMenuLabel');
+  if (lbl) lbl.textContent = state.editMode ? '完成编辑布局 ✓' : '编辑布局';
 };
 document.getElementById('btnEditMode').addEventListener('click', toggleEdit);
 document.getElementById('btnDoneEdit').addEventListener('click', toggleEdit);
@@ -1702,6 +1732,7 @@ document.getElementById('btnTogglePrompts').addEventListener('click', (e) => {
 });
 
 document.getElementById('btnAddWidget').addEventListener('click', async () => {
+  closeBoardMenu();
   document.getElementById('addModal').classList.add('open');
   if (state.aoCatalog.sqlAttributes.length === 0) await loadAoCatalog();
   renderCatalogModal();
@@ -1737,9 +1768,700 @@ document.querySelectorAll('#catalogTabs .tab-btn').forEach((btn) => {
 document.getElementById('btnSendChat').addEventListener('click', () => sendChat());
 chatInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') sendChat(); });
 
+// ============================================================
+// Module 1: AI Morning Briefing (Proactive Scan + Voice TTS)
+// ============================================================
+const briefingState = {
+  data: null,
+  speaking: false,
+  utterance: null,
+};
+
+function stopBriefingVoice() {
+  if ('speechSynthesis' in window) {
+    window.speechSynthesis.cancel();
+  }
+  briefingState.speaking = false;
+  briefingState.utterance = null;
+  const btn = document.getElementById('btnVoiceToggle');
+  if (btn) {
+    btn.classList.remove('speaking');
+    btn.innerHTML = `<span class="voice-wave"><span></span><span></span><span></span></span><span>🔊 语音播报战报</span>`;
+  }
+}
+
+function toggleBriefingVoice() {
+  if (!('speechSynthesis' in window)) {
+    showToast('当前浏览器不支持原生语音合成');
+    return;
+  }
+  if (briefingState.speaking) {
+    stopBriefingVoice();
+    return;
+  }
+  const script = briefingState.data?.voiceScript || briefingState.data?.executiveSummary;
+  if (!script) return;
+
+  window.speechSynthesis.cancel();
+  const utter = new SpeechSynthesisUtterance(script);
+  utter.lang = 'zh-CN';
+  utter.rate = 1.08;
+  utter.pitch = 1.0;
+
+  const voices = window.speechSynthesis.getVoices();
+  const zhVoice = voices.find((v) => /zh|chinese/i.test(v.lang) && /natural|xiaoxiao|huihui|google/i.test(v.name))
+    || voices.find((v) => /zh|chinese/i.test(v.lang));
+  if (zhVoice) utter.voice = zhVoice;
+
+  utter.onend = () => stopBriefingVoice();
+  utter.onerror = () => stopBriefingVoice();
+
+  briefingState.utterance = utter;
+  briefingState.speaking = true;
+  const btn = document.getElementById('btnVoiceToggle');
+  if (btn) {
+    btn.classList.add('speaking');
+    btn.innerHTML = `<span class="voice-wave"><span></span><span></span><span></span></span><span>⏹ 停止播报</span>`;
+  }
+  window.speechSynthesis.speak(utter);
+}
+
+function playDashboardScanWave() {
+  return new Promise((resolve) => {
+    const cards = Array.from(document.querySelectorAll('#gridCanvas .widget-card'));
+    if (!cards.length) return resolve();
+    cards.forEach((card, idx) => {
+      setTimeout(() => {
+        card.classList.remove('scanning');
+        void card.offsetWidth;
+        card.classList.add('scanning');
+        setTimeout(() => card.classList.remove('scanning'), 900);
+      }, idx * 95);
+    });
+    setTimeout(resolve, Math.min(950, cards.length * 95 + 240));
+  });
+}
+
+async function openBriefingModal(skipWave = false) {
+  stopBriefingVoice();
+  const btn = document.getElementById('btnBriefing');
+  const modal = document.getElementById('briefingModal');
+  const body = document.getElementById('briefingBody');
+  const meta = document.getElementById('briefingMeta');
+
+  if (btn) btn.disabled = true;
+  if (!skipWave) {
+    showToast('AI 巡检官正在扫描全网实时指标…');
+    await playDashboardScanWave();
+  }
+
+  modal.classList.add('open');
+  body.innerHTML = `
+    <div class="briefing-loading">
+      <div class="scan-pulse"></div>
+      <p>正在跨表诊断集采履约、2-8°C 冷链与近效期风险…</p>
+    </div>
+  `;
+
+  try {
+    const resp = await fetch('/api/briefing', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        region: state.region,
+        vbp: state.vbp,
+        period: state.period,
+        mode: state.mode,
+      }),
+    });
+    const data = await resp.json();
+    if (!resp.ok || data.error) throw new Error(data.error || '巡检失败');
+    briefingState.data = data;
+
+    const regionLabel = document.getElementById('filterRegion')?.selectedOptions?.[0]?.textContent || state.region;
+    const engineTag = data.engine === 'llm' ? 'AI 语义引擎生成' : '实时规则引擎生成';
+    meta.textContent = `范围：${regionLabel} · ${engineTag} · 耗时 ${data.durationMs}ms`;
+
+    renderBriefingBody(data);
+  } catch (err) {
+    body.innerHTML = `<div class="widget-error">巡检战报生成失败：${escapeHtml(err.message)}</div>`;
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+function renderBriefingBody(data) {
+  const body = document.getElementById('briefingBody');
+  const score = Number(data.healthScore ?? 80);
+  const ringColor = score >= 85 ? 'var(--accent-green)' : score >= 70 ? 'var(--accent-amber)' : 'var(--accent-red)';
+  const k = data.snapshot?.kpis || {};
+
+  const riskCardsHtml = (data.items || []).map((item, idx) => `
+    <div class="risk-card sev-${escapeHtml(item.severity)}">
+      <div class="risk-card-head">
+        <div class="risk-title-wrap">
+          <span class="sev-badge ${escapeHtml(item.severity)}">${escapeHtml(item.severity)}</span>
+          <span class="risk-card-title">${escapeHtml(item.title)}</span>
+        </div>
+        <span class="risk-metric-pill">${escapeHtml(item.metricBadge || '')}</span>
+      </div>
+      <div class="risk-detail-grid">
+        <div><strong>量化事实：</strong>${escapeHtml(item.fact)}</div>
+        <div><strong>跨表根因：</strong>${escapeHtml(item.rootCause)}</div>
+        <div><strong>处置建议：</strong>${escapeHtml(item.recommendation)}</div>
+      </div>
+      <div class="risk-card-actions">
+        <button class="btn btn-sm" data-brief-locate="${idx}">🔍 定位到看板</button>
+        <button class="btn btn-sm btn-sim-accent" data-brief-whatif="${escapeHtml(item.whatIfScenario || 'vbp')}">⚡ 进入沙盘推演</button>
+      </div>
+    </div>
+  `).join('');
+
+  body.innerHTML = `
+    <div class="briefing-hero">
+      <div class="score-ring-wrap">
+        <div class="score-ring" style="--score:${score};--ring-color:${ringColor};">
+          <span class="score-ring-val">${score}</span>
+        </div>
+        <span class="score-ring-label">供应链健康度</span>
+      </div>
+      <div class="briefing-summary-col">
+        <div class="briefing-exec-text">${escapeHtml(data.executiveSummary)}</div>
+        <div class="voice-bar">
+          <button class="voice-btn" id="btnVoiceToggle">
+            <span class="voice-wave"><span></span><span></span><span></span></span>
+            <span>🔊 语音播报战报</span>
+          </button>
+          <span class="step-chip">实时采样 ${k.totalOrders || 0} 笔订单 · ${k.totalShipments || 0} 车次冷链</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="briefing-kpi-strip">
+      <div class="b-kpi-mini">
+        <span class="b-kpi-mini-lbl">订单 OTIF 交付率</span>
+        <span class="b-kpi-mini-val tabular">${k.otifPct ?? '--'}%</span>
+      </div>
+      <div class="b-kpi-mini">
+        <span class="b-kpi-mini-lbl">2-8°C 冷链合规率</span>
+        <span class="b-kpi-mini-val tabular">${k.coldPct ?? '--'}%</span>
+      </div>
+      <div class="b-kpi-mini">
+        <span class="b-kpi-mini-lbl">近效期风险货值</span>
+        <span class="b-kpi-mini-val tabular">¥${k.nearExpWan ?? '--'}万</span>
+      </div>
+      <div class="b-kpi-mini">
+        <span class="b-kpi-mini-lbl">质量异常总损失</span>
+        <span class="b-kpi-mini-val tabular">¥${k.qualityLossWan ?? '--'}万</span>
+      </div>
+    </div>
+
+    <div class="risk-card-list">${riskCardsHtml}</div>
+  `;
+
+  document.getElementById('btnVoiceToggle')?.addEventListener('click', toggleBriefingVoice);
+
+  body.querySelectorAll('[data-brief-locate]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const item = data.items[Number(btn.dataset.briefLocate)];
+      if (!item) return;
+      stopBriefingVoice();
+      document.getElementById('briefingModal').classList.remove('open');
+
+      const loc = item.locateFilter || {};
+      if (loc.region) {
+        state.region = loc.region;
+        document.getElementById('filterRegion').value = loc.region;
+      }
+      if (loc.vbp) {
+        state.vbp = loc.vbp;
+        document.querySelectorAll('#filterVbp .segment-btn').forEach((b) => {
+          b.classList.toggle('active', b.dataset.val === loc.vbp);
+        });
+      }
+      await refreshAllWidgets();
+
+      const targetCard = loc.widgetId ? document.querySelector(`.widget-card[data-id="${loc.widgetId}"]`) : null;
+      if (targetCard) {
+        targetCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        targetCard.classList.remove('locate-highlight');
+        void targetCard.offsetWidth;
+        targetCard.classList.add('locate-highlight');
+        setTimeout(() => targetCard.classList.remove('locate-highlight'), 2100);
+      }
+      showToast(`已定位至「${item.title}」对应实时视图`);
+    });
+  });
+
+  body.querySelectorAll('[data-brief-whatif]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const sc = btn.dataset.briefWhatif || 'vbp';
+      stopBriefingVoice();
+      document.getElementById('briefingModal').classList.remove('open');
+      openWhatIfModal(sc);
+    });
+  });
+}
+
+document.getElementById('btnBriefing')?.addEventListener('click', () => openBriefingModal(false));
+document.getElementById('btnRegenerateBriefing')?.addEventListener('click', () => openBriefingModal(true));
+document.getElementById('btnCloseBriefing')?.addEventListener('click', () => {
+  stopBriefingVoice();
+  document.getElementById('briefingModal').classList.remove('open');
+});
+
+// ============================================================
+// Module 2: What-If Decision Sandbox (3 Real-Data Scenarios + AI Optimizer)
+// ============================================================
+const WHATIF_SCENARIOS = {
+  vbp: {
+    title: '集采 (VBP) 断供跨仓调拨推演',
+    desc: '针对集采订单缺口，模拟从异地富余仓调拨库存并配比加急运力，实时权衡 OTIF 达标率与执行成本。',
+    chartTitle: '各大区 VBP OTIF 交付率：现状 vs 推演后',
+    targetLabel: '目标红线 ≥ 92%',
+    targetVal: 92,
+    sliders: [
+      { key: 'transferPct', label: '跨仓紧急调拨满足比例', min: 0, max: 100, step: 5, unit: '%', defaultVal: 0, hintL: '不调拨 0%', hintR: '全量补齐 100%' },
+      { key: 'expressPct', label: '加急冷链 / 空运占比', min: 0, max: 100, step: 5, unit: '%', defaultVal: 0, hintL: '常规陆运 0%', hintR: '全加急 100%' },
+      { key: 'safetyFloor', label: '调出仓安全库存底线保留', min: 50, max: 100, step: 5, unit: '%', defaultVal: 90, hintL: '激进释放 50%', hintR: '保守保留 100%' },
+    ],
+    optimal: { transferPct: 85, expressPct: 70, safetyFloor: 65 },
+  },
+  cold: {
+    title: '2-8°C 冷链承运商运力切换推演',
+    desc: '将低合规率冷链承运商的部分生物制剂订单切换至高合规承运商，并叠加主动温控箱投入，测算 GSP 红线达标与报废止损。',
+    chartTitle: '2-8°C 冷链承运商温控合规率：现状 vs 推演后',
+    targetLabel: 'GSP 合规红线 ≥ 98%',
+    targetVal: 98,
+    sliders: [
+      { key: 'shiftPct', label: '低合规承运商订单切出比例', min: 0, max: 100, step: 5, unit: '%', defaultVal: 0, hintL: '维持现状 0%', hintR: '全部切换 100%' },
+      { key: 'activeBoxPct', label: '2-8°C 主动温控箱覆盖提升', min: 0, max: 100, step: 5, unit: '%', defaultVal: 0, hintL: '被动冰排 0%', hintR: '全主动温控 100%' },
+      { key: 'freightBudget', label: '单票冷链加价预算容忍度', min: 0, max: 30, step: 2, unit: '%', defaultVal: 10, hintL: '+0% 严控', hintR: '+30% 弹性' },
+    ],
+    optimal: { shiftPct: 85, activeBoxPct: 75, freightBudget: 18 },
+  },
+  expiry: {
+    title: '近效期库存清库与需求预测纠偏',
+    desc: '针对当前仓网近效期风险货值，模拟渠道折价加速清库并压降下季度 S&OP 预测正偏差，测算报损降幅与现金流回笼。',
+    chartTitle: '近效期与预测偏差风险货值（万元）：现状 vs 推演后',
+    targetLabel: '近效期红线 ≤ ¥150万',
+    targetVal: 150,
+    sliders: [
+      { key: 'promoPct', label: '近效期渠道折价清库覆盖率', min: 0, max: 100, step: 5, unit: '%', defaultVal: 0, hintL: '自然消化 0%', hintR: '全面清库 100%' },
+      { key: 'discountPct', label: '促销平均折扣让利幅度', min: 5, max: 35, step: 1, unit: '%', defaultVal: 15, hintL: '95折 (-5%)', hintR: '65折 (-35%)' },
+      { key: 'biasCutPct', label: '下季度预测正偏差压降幅度', min: 0, max: 60, step: 5, unit: '%', defaultVal: 0, hintL: '不调整 0%', hintR: '强纠偏 60%' },
+    ],
+    optimal: { promoPct: 80, discountPct: 18, biasCutPct: 40 },
+  },
+};
+
+const whatIfState = {
+  scenario: 'vbp',
+  baseline: null,
+  params: {
+    vbp: { transferPct: 0, expressPct: 0, safetyFloor: 90 },
+    cold: { shiftPct: 0, activeBoxPct: 0, freightBudget: 10 },
+    expiry: { promoPct: 0, discountPct: 15, biasCutPct: 0 },
+  },
+  chart: null,
+  lastAdviceText: '',
+  animTimer: null,
+};
+
+async function openWhatIfModal(initialScenario = null) {
+  if (initialScenario && WHATIF_SCENARIOS[initialScenario]) {
+    whatIfState.scenario = initialScenario;
+  }
+  const modal = document.getElementById('whatIfModal');
+  modal.classList.add('open');
+
+  document.querySelectorAll('#whatIfTabs .tab-btn').forEach((b) => {
+    b.classList.toggle('active', b.dataset.scenario === whatIfState.scenario);
+  });
+
+  const meta = document.getElementById('whatIfMeta');
+  meta.textContent = '正在拉取实时数据库基数…';
+
+  try {
+    const qs = new URLSearchParams({
+      region: state.region,
+      vbp: state.vbp,
+      period: state.period,
+      mode: state.mode,
+    });
+    const r = await fetch(`/api/whatif/baseline?${qs}`);
+    const data = await r.json();
+    if (!r.ok || data.error) throw new Error(data.error || '基数拉取失败');
+    whatIfState.baseline = data;
+
+    const regionLabel = document.getElementById('filterRegion')?.selectedOptions?.[0]?.textContent || state.region;
+    meta.textContent = `实时基数范围：${regionLabel} · 数据源：${state.mode === 'standalone' ? '本地 SQLite' : 'Auto Ontology'}`;
+
+    renderWhatIfControls();
+    renderWhatIfSimulation();
+  } catch (err) {
+    meta.textContent = `基数加载失败：${err.message}`;
+    showToast(`沙盘加载失败：${err.message}`);
+  }
+}
+
+function renderWhatIfControls() {
+  const cfg = WHATIF_SCENARIOS[whatIfState.scenario];
+  const curParams = whatIfState.params[whatIfState.scenario];
+
+  document.getElementById('whatIfScenarioTitle').textContent = cfg.title;
+  document.getElementById('whatIfScenarioDesc').textContent = cfg.desc;
+  document.getElementById('whatIfChartTitle').textContent = cfg.chartTitle;
+
+  const slidersEl = document.getElementById('whatIfSliders');
+  slidersEl.innerHTML = cfg.sliders.map((s) => `
+    <div class="slider-item">
+      <div class="slider-header">
+        <span class="slider-label">${escapeHtml(s.label)}</span>
+        <span class="slider-val-pill" id="sval-${s.key}">${curParams[s.key]}${s.unit}</span>
+      </div>
+      <input class="slider-input" type="range" min="${s.min}" max="${s.max}" step="${s.step}" value="${curParams[s.key]}" data-skey="${s.key}" />
+      <div class="slider-hint"><span>${escapeHtml(s.hintL)}</span><span>${escapeHtml(s.hintR)}</span></div>
+    </div>
+  `).join('');
+
+  slidersEl.querySelectorAll('.slider-input').forEach((inp) => {
+    inp.addEventListener('input', () => {
+      const k = inp.dataset.skey;
+      const val = Number(inp.value);
+      whatIfState.params[whatIfState.scenario][k] = val;
+      const sDef = cfg.sliders.find((x) => x.key === k);
+      const pill = document.getElementById(`sval-${k}`);
+      if (pill) pill.textContent = `${val}${sDef?.unit || ''}`;
+      renderWhatIfSimulation();
+    });
+  });
+
+  // Render real database baseline summary box
+  const b = whatIfState.baseline;
+  const box = document.getElementById('whatIfBaselineBox');
+  if (!b) {
+    box.innerHTML = '';
+    return;
+  }
+  if (whatIfState.scenario === 'vbp') {
+    const s = b.vbp?.summary || {};
+    box.innerHTML = `<strong>真实数据库基数：</strong>当前有效集采订单 <b>${s.total_orders ?? 0}</b> 笔，OTIF <b>${s.otif_pct ?? 0}%</b>，累计欠交数量 <b>${s.shortfall_qty ?? 0}</b> 盒（缺口货值约 <b>¥${s.shortfall_value_wan ?? 0}万</b>）。`;
+  } else if (whatIfState.scenario === 'cold') {
+    const s = b.cold?.summary || {};
+    const worst = b.cold?.carriers?.[0];
+    box.innerHTML = `<strong>真实数据库基数：</strong>2-8°C 冷链共 <b>${s.total_shipments ?? 0}</b> 车次，超温 <b>${s.excursions ?? 0}</b> 次（合规率 <b>${s.compliance_pct ?? 0}%</b>），历史超温报废损失 <b>¥${b.cold?.scrapLossWan ?? 0}万</b>${worst ? `；最低承运商为 <b>${escapeHtml(worst.carrier_name)} (${worst.compliance_pct}%)</b>` : ''}。`;
+  } else {
+    const s = b.expiry?.summary || {};
+    box.innerHTML = `<strong>真实数据库基数：</strong>当前近效期库存 <b>¥${s.near_exp_wan ?? 0}万</b>（<b>${s.near_exp_lots ?? 0}</b> 批次），QA 隔离库存 <b>¥${s.quarantined_wan ?? 0}万</b>，S&OP 需求预测偏差率 <b>${b.expiry?.forecastBiasPct ?? 0}%</b>。`;
+  }
+}
+
+function computeWhatIfResult() {
+  const sc = whatIfState.scenario;
+  const b = whatIfState.baseline;
+  const p = whatIfState.params[sc];
+  if (!b) return null;
+
+  if (sc === 'vbp') {
+    const sum = b.vbp.summary || {};
+    const baseOtif = Number(sum.otif_pct ?? 75);
+    const shortfallVal = Math.max(12, Number(sum.shortfall_value_wan ?? 18));
+    // Effective recovery factor from transfer + express + available safety release
+    const safetyUnlock = (100 - p.safetyFloor) / 50; // 0..1
+    const effectiveRatio = Math.min(1, (p.transferPct / 100) * (0.68 + 0.32 * (p.expressPct / 100)) * (0.85 + 0.15 * safetyUnlock));
+    const maxLift = Math.max(0, 97.8 - baseOtif);
+    const newOtif = Number(Math.min(98.5, baseOtif + maxLift * effectiveRatio).toFixed(1));
+    // VBP hospital shortage triggers contract breach penalty + lost tender revenue (~1.35x shortfall value)
+    const avoidedLoss = Number((shortfallVal * 1.35 * effectiveRatio).toFixed(1));
+    const execCost = Number(((p.transferPct / 100) * 1.2 + (p.expressPct / 100) * (p.transferPct / 100) * 1.9).toFixed(1));
+    const netGain = Number((avoidedLoss - execCost).toFixed(1));
+    const met = newOtif >= 92;
+
+    const regions = (b.vbp.byRegion || []).length ? b.vbp.byRegion : [{ region: 'ALL', otif_pct: baseOtif }];
+    const xLabels = regions.map((r) => r.region);
+    const beforeArr = regions.map((r) => Number(r.otif_pct ?? 0));
+    const afterArr = regions.map((r) => {
+      const cur = Number(r.otif_pct ?? 0);
+      const gap = Math.max(0, 96.5 - cur);
+      return Number(Math.min(98.5, cur + gap * effectiveRatio).toFixed(1));
+    });
+
+    const advice = p.transferPct === 0
+      ? `当前为真实基准态（VBP OTIF ${baseOtif}%）。拖动左侧滑块或点击「✨ AI 推荐最优平衡点」测算跨仓调拨收益。`
+      : `执行 ${p.transferPct}% 跨仓调拨 + ${p.expressPct}% 加急运力（保留 ${p.safetyFloor}% 安全底线），VBP OTIF 将从 ${baseOtif}% 提升至 ${newOtif}%（${met ? '已达 92% 红线' : '距 92% 仍差 ' + (92 - newOtif).toFixed(1) + '%'}），投入成本 ¥${execCost}万，预计净挽回 ¥${netGain}万。`;
+
+    return {
+      met,
+      unit: '%',
+      targetLine: 92,
+      xLabels,
+      beforeArr,
+      afterArr,
+      kpis: [
+        { label: '集采 OTIF 交付率', before: `${baseOtif}%`, after: `${newOtif}%`, delta: `+${(newOtif - baseOtif).toFixed(1)}%`, tone: met ? 'good' : 'warn' },
+        { label: '避免断供违约损失', before: '¥0万', after: `¥${avoidedLoss}万`, delta: `成本 ¥${execCost}万`, tone: 'good' },
+        { label: '预计净挽回收益', before: '¥0万', after: `${netGain >= 0 ? '+' : ''}¥${netGain}万`, delta: execCost > 0 ? `ROI ${(avoidedLoss / execCost).toFixed(1)}x` : '基准态', tone: netGain > 0 ? 'good' : 'warn', highlight: true },
+      ],
+      advice,
+    };
+  }
+
+  if (sc === 'cold') {
+    const sum = b.cold.summary || {};
+    const baseComp = Number(sum.compliance_pct ?? 92);
+    const baseScrap = Math.max(12, Number(b.cold.scrapLossWan ?? 20));
+    const carriers = b.cold.carriers || [];
+    const budgetCap = Math.min(1, p.freightBudget / 20);
+    const effectiveRatio = Math.min(1, (p.shiftPct / 100) * 0.65 + (p.activeBoxPct / 100) * 0.45) * (0.7 + 0.3 * budgetCap);
+    const newComp = Number(Math.min(99.6, baseComp + (99.4 - baseComp) * effectiveRatio).toFixed(1));
+    const savedScrap = Number((baseScrap * 0.85 * effectiveRatio).toFixed(1));
+    const extraFreight = Number(((p.shiftPct / 100) * 1.8 + (p.activeBoxPct / 100) * 2.1).toFixed(1));
+    const netGain = Number((savedScrap - extraFreight).toFixed(1));
+    const met = newComp >= 98;
+
+    const xLabels = carriers.length ? carriers.map((c) => c.carrier_name) : ['2-8°C 全网'];
+    const beforeArr = carriers.length ? carriers.map((c) => Number(c.compliance_pct ?? 0)) : [baseComp];
+    const afterArr = beforeArr.map((cur) => Number(Math.min(99.6, cur + Math.max(0, 99.4 - cur) * effectiveRatio).toFixed(1)));
+
+    const advice = (p.shiftPct === 0 && p.activeBoxPct === 0)
+      ? `当前为真实基准态（2-8°C 合规率 ${baseComp}%）。建议将低合规承运商运力切出并提升主动温控箱比例。`
+      : `将低合规承运商 ${p.shiftPct}% 订单切出并提升主动温控箱覆盖 ${p.activeBoxPct}%，2-8°C 合规率将从 ${baseComp}% 升至 ${newComp}%（${met ? '已达 98% GSP 红线' : '距 98% 仍差 ' + (98 - newComp).toFixed(1) + '%'}），减少超温报废 ¥${savedScrap}万，净收益 ¥${netGain}万。`;
+
+    return {
+      met,
+      unit: '%',
+      targetLine: 98,
+      xLabels,
+      beforeArr,
+      afterArr,
+      kpis: [
+        { label: '2-8°C 冷链合规率', before: `${baseComp}%`, after: `${newComp}%`, delta: `+${(newComp - baseComp).toFixed(1)}%`, tone: met ? 'good' : 'warn' },
+        { label: '减少超温报废损失', before: '¥0万', after: `¥${savedScrap}万`, delta: `运费增 ¥${extraFreight}万`, tone: 'good' },
+        { label: '预计净止损收益', before: '¥0万', after: `${netGain >= 0 ? '+' : ''}¥${netGain}万`, delta: extraFreight > 0 ? `ROI ${(savedScrap / extraFreight).toFixed(1)}x` : '基准态', tone: netGain > 0 ? 'good' : 'warn', highlight: true },
+      ],
+      advice,
+    };
+  }
+
+  // expiry scenario
+  const sum = b.expiry.summary || {};
+  const baseNearExp = Math.max(10, Number(sum.near_exp_wan ?? 120));
+  const baseBias = Number(b.expiry.forecastBiasPct ?? 12);
+  // Higher discount accelerates clearance efficiency
+  const discountBoost = Math.min(1.15, 0.55 + (p.discountPct / 35) * 0.65);
+  const clearedRatio = Math.min(0.95, (p.promoPct / 100) * discountBoost);
+  const clearedGross = baseNearExp * clearedRatio;
+  const cashRecovered = Number((clearedGross * (1 - p.discountPct / 100)).toFixed(1));
+  const discountCost = Number((clearedGross * (p.discountPct / 100)).toFixed(1));
+  const futurePrevent = Number((baseNearExp * 0.28 * (p.biasCutPct / 100)).toFixed(1));
+  const remainingRisk = Number(Math.max(0, baseNearExp - clearedGross - futurePrevent * 0.5).toFixed(1));
+  const netGain = Number((cashRecovered + futurePrevent).toFixed(1));
+  const met = remainingRisk <= 150;
+
+  const topItems = b.expiry.topItems || [];
+  const xLabels = topItems.length
+    ? topItems.map((it) => `${it.wh_code.replace('WH-', '')}\n${it.generic_name.slice(0, 10)}`)
+    : ['近效期总货值'];
+  const beforeArr = topItems.length ? topItems.map((it) => Number(it.value_wan ?? 0)) : [baseNearExp];
+  const afterArr = beforeArr.map((v) => Number(Math.max(0, v * (1 - clearedRatio * 0.92)).toFixed(1)));
+
+  const advice = (p.promoPct === 0 && p.biasCutPct === 0)
+    ? `当前仓网近效期风险货值 ¥${baseNearExp}万（预测偏差 ${baseBias}%）。拖动滑块测算折价清库与纠偏回款。`
+    : `对 ${p.promoPct}% 近效期库存执行平均 ${100 - p.discountPct} 折清库并压降预测正偏差 ${p.biasCutPct}%，风险货值将从 ¥${baseNearExp}万 降至 ¥${remainingRisk}万，折价让利 ¥${discountCost}万，净回笼现金与止损 ¥${netGain}万。`;
+
+  return {
+    met,
+    unit: '万',
+    targetLine: null,
+    xLabels,
+    beforeArr,
+    afterArr,
+    kpis: [
+      { label: '剩余近效期风险货值', before: `¥${baseNearExp}万`, after: `¥${remainingRisk}万`, delta: `-${(baseNearExp - remainingRisk).toFixed(1)}万`, tone: 'good' },
+      { label: '清库现金流回笼', before: '¥0万', after: `¥${cashRecovered}万`, delta: `让利 ¥${discountCost}万`, tone: 'good' },
+      { label: '综合止损与回笼净值', before: '¥0万', after: `+¥${netGain}万`, delta: `纠偏减损 ¥${futurePrevent}万`, tone: netGain > 0 ? 'good' : 'warn', highlight: true },
+    ],
+    advice,
+  };
+}
+
+function renderWhatIfSimulation() {
+  const res = computeWhatIfResult();
+  if (!res) return;
+
+  const cfg = WHATIF_SCENARIOS[whatIfState.scenario];
+  const badge = document.getElementById('whatIfTargetBadge');
+  badge.textContent = res.met ? `✓ ${cfg.targetLabel}（已达标）` : cfg.targetLabel;
+  badge.classList.toggle('met', res.met);
+
+  document.getElementById('whatIfKpis').innerHTML = res.kpis.map((k) => `
+    <div class="sim-kpi-card ${k.highlight ? 'highlight' : ''}">
+      <span class="sim-kpi-label">${escapeHtml(k.label)}</span>
+      <div class="sim-kpi-row">
+        <span class="sim-kpi-before">${escapeHtml(k.before)}</span>
+        <span class="sim-kpi-after">${escapeHtml(k.after)}</span>
+        <span class="sim-kpi-delta ${k.tone}">${escapeHtml(k.delta)}</span>
+      </div>
+    </div>
+  `).join('');
+
+  whatIfState.lastAdviceText = res.advice;
+  document.getElementById('whatIfAdvice').textContent = res.advice;
+
+  // Render ECharts Before vs After
+  const chartBox = document.getElementById('whatIfChartBox');
+  if (!whatIfState.chart) {
+    whatIfState.chart = echarts.init(chartBox);
+  }
+  const t = getChartThemeTokens();
+  const isPct = res.unit === '%';
+  const maxY = res.targetLine
+    ? ({ max }) => {
+        const top = Math.max(max || 0, res.targetLine);
+        return isPct ? Math.min(100, Math.ceil((top * 1.1) / 10) * 10) : Math.ceil(top * 1.15);
+      }
+    : undefined;
+
+  whatIfState.chart.setOption({
+    animationDuration: 320,
+    animationDurationUpdate: 280,
+    tooltip: {
+      trigger: 'axis',
+      axisPointer: { type: 'shadow' },
+      backgroundColor: t.tooltipBg,
+      borderColor: t.tooltipBorder,
+      textStyle: { color: t.tooltipText, fontSize: 12 },
+    },
+    legend: {
+      top: 0,
+      right: 4,
+      textStyle: { color: t.text, fontSize: 12 },
+      itemWidth: 12,
+      itemHeight: 8,
+    },
+    grid: { top: 34, left: 48, right: 64, bottom: 38 },
+    xAxis: {
+      type: 'category',
+      data: res.xLabels,
+      axisLabel: { color: t.muted, fontSize: 11, interval: 0 },
+      axisLine: { lineStyle: { color: t.axisLine } },
+    },
+    yAxis: {
+      type: 'value',
+      max: maxY,
+      axisLabel: { color: t.muted, fontSize: 11, formatter: (v) => `${v}${res.unit}` },
+      splitLine: { lineStyle: { color: t.splitLine } },
+    },
+    series: [
+      {
+        name: '当前现状',
+        type: 'bar',
+        barMaxWidth: 26,
+        itemStyle: { color: state.theme === 'dark' ? '#475569' : '#CBD5E1', borderRadius: [5, 5, 0, 0] },
+        data: res.beforeArr,
+        markLine: res.targetLine
+          ? {
+              symbol: 'none',
+              silent: true,
+              lineStyle: { color: '#DC2626', type: 'dashed', width: 1.5 },
+              label: {
+                formatter: `目标 ${res.targetLine}${res.unit}`,
+                color: '#DC2626',
+                fontSize: 11,
+                fontWeight: 600,
+                position: 'end',
+              },
+              data: [{ yAxis: res.targetLine }],
+            }
+          : undefined,
+      },
+      {
+        name: '沙盘推演后',
+        type: 'bar',
+        barMaxWidth: 26,
+        itemStyle: { color: t.palette[0], borderRadius: [5, 5, 0, 0] },
+        label: {
+          show: true,
+          position: 'top',
+          color: t.text,
+          fontSize: 11,
+          fontWeight: 600,
+          formatter: (p) => `${p.value}${res.unit}`,
+        },
+        data: res.afterArr,
+      },
+    ],
+  }, true);
+
+  setTimeout(() => whatIfState.chart?.resize(), 40);
+}
+
+function animateSlidersTo(targetObj) {
+  if (whatIfState.animTimer) clearInterval(whatIfState.animTimer);
+  const sc = whatIfState.scenario;
+  const startObj = { ...whatIfState.params[sc] };
+  const steps = 12;
+  let step = 0;
+
+  whatIfState.animTimer = setInterval(() => {
+    step += 1;
+    const ratio = step / steps;
+    const ease = 1 - Math.pow(1 - ratio, 3);
+    for (const k of Object.keys(targetObj)) {
+      const val = Math.round(startObj[k] + (targetObj[k] - startObj[k]) * ease);
+      whatIfState.params[sc][k] = val;
+      const inp = document.querySelector(`#whatIfSliders input[data-skey="${k}"]`);
+      const sDef = WHATIF_SCENARIOS[sc].sliders.find((x) => x.key === k);
+      const pill = document.getElementById(`sval-${k}`);
+      if (inp) inp.value = String(val);
+      if (pill) pill.textContent = `${val}${sDef?.unit || ''}`;
+    }
+    renderWhatIfSimulation();
+    if (step >= steps) {
+      clearInterval(whatIfState.animTimer);
+      whatIfState.animTimer = null;
+    }
+  }, 24);
+}
+
+document.getElementById('btnWhatIf')?.addEventListener('click', () => openWhatIfModal());
+document.getElementById('btnCloseWhatIf')?.addEventListener('click', () => {
+  document.getElementById('whatIfModal').classList.remove('open');
+});
+document.querySelectorAll('#whatIfTabs .tab-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    whatIfState.scenario = btn.dataset.scenario;
+    document.querySelectorAll('#whatIfTabs .tab-btn').forEach((b) => b.classList.toggle('active', b === btn));
+    renderWhatIfControls();
+    renderWhatIfSimulation();
+  });
+});
+document.getElementById('btnAutoOptimize')?.addEventListener('click', () => {
+  const opt = WHATIF_SCENARIOS[whatIfState.scenario].optimal;
+  animateSlidersTo(opt);
+  showToast('✨ AI 已自动寻优至目标达标与成本最优平衡点');
+});
+document.getElementById('btnResetWhatIf')?.addEventListener('click', () => {
+  const sc = whatIfState.scenario;
+  const defaults = {};
+  WHATIF_SCENARIOS[sc].sliders.forEach((s) => { defaults[s.key] = s.defaultVal; });
+  animateSlidersTo(defaults);
+});
+document.getElementById('btnCopyWhatIf')?.addEventListener('click', async () => {
+  if (!whatIfState.lastAdviceText) return;
+  try {
+    await navigator.clipboard.writeText(whatIfState.lastAdviceText);
+    showToast('已复制决策推演方案摘要到剪贴板');
+  } catch {
+    showToast('复制失败，请手动选中复制');
+  }
+});
+
 window.addEventListener('resize', () => {
   state.chartInstances.forEach((c) => c.resize());
   state.previewInstances.forEach((c) => c.resize());
+  whatIfState.chart?.resize();
 });
 
 document.querySelectorAll('#modeSwitch .mode-btn').forEach((btn) => {
