@@ -310,6 +310,7 @@ const state = {
   pendingDeleteAiId: null,
   liveDataCache: new Map(), // widgetId -> { columns, rows, durationMs, executedAt, error }
   chartInstances: new Map(),
+  chartObservers: new Map(),
   previewInstances: new Map(),
   aoCatalog: { sqlAttributes: [], customAnalyses: [] },
   activeCatalogTab: 'presets',
@@ -517,6 +518,11 @@ async function refreshAllWidgets() {
 const gridCanvas = document.getElementById('gridCanvas');
 
 function disposeWidgetChart(id) {
+  const obs = state.chartObservers.get(id);
+  if (obs) {
+    try { obs.disconnect(); } catch { /* ignore */ }
+    state.chartObservers.delete(id);
+  }
   const inst = state.chartInstances.get(id);
   if (inst) {
     try { inst.dispose(); } catch { /* ignore */ }
@@ -525,6 +531,8 @@ function disposeWidgetChart(id) {
 }
 
 function renderDashboardShell(newlyPinnedId = null) {
+  state.chartObservers.forEach((obs) => { try { obs.disconnect(); } catch {} });
+  state.chartObservers.clear();
   state.chartInstances.forEach((inst) => { try { inst.dispose(); } catch {} });
   state.chartInstances.clear();
   gridCanvas.innerHTML = '';
@@ -763,9 +771,19 @@ function renderWidgetVisual(w, result) {
   }
 
   container.innerHTML = `<div class="chart-box" id="chart-${w.id}"></div>`;
-  const chart = echarts.init(document.getElementById(`chart-${w.id}`));
+  const chartBox = document.getElementById(`chart-${w.id}`);
+  const chart = echarts.init(chartBox);
   state.chartInstances.set(w.id, chart);
   chart.setOption(buildEChartOption(w.viewType, columns, rows, w));
+
+  // Auto-resize ECharts whenever the card box changes size (initial layout settle, transitions, scrollbars, etc.)
+  if (typeof ResizeObserver !== 'undefined') {
+    const ro = new ResizeObserver(() => {
+      if (!chart.isDisposed()) chart.resize();
+    });
+    ro.observe(chartBox);
+    state.chartObservers.set(w.id, ro);
+  }
 }
 
 function renderKpiBody(w, container, columns, rows) {
@@ -1584,9 +1602,14 @@ function applyCopilotWidth(widthPx, persist = false) {
   if (persist) localStorage.setItem(COPILOT_W_KEY, String(clamped));
 }
 
-// Restore saved width on load
+// Restore saved width on load WITHOUT triggering a 200ms width transition
 const savedW = Number(localStorage.getItem(COPILOT_W_KEY));
-if (savedW >= 320) applyCopilotWidth(savedW, false);
+if (savedW >= 320) {
+  drawer.style.transition = 'none';
+  applyCopilotWidth(savedW, false);
+  drawer.offsetHeight; // force reflow
+  drawer.style.transition = '';
+}
 
 let resizeRaf = null;
 function scheduleChartsResize() {
