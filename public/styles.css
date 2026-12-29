@@ -149,33 +149,22 @@ body {
   min-width: 0;
 }
 
-.brand-mark {
-  width: 34px;
-  height: 34px;
-  border-radius: 8px;
-  background: var(--brand);
-  color: #fff;
-  display: grid;
-  place-items: center;
-  font-weight: 700;
-  font-size: 15px;
-  letter-spacing: -0.03em;
+.infosys-logo {
+  display: inline-flex;
+  align-items: center;
+  color: #007CC3;
   flex-shrink: 0;
+  user-select: none;
+  padding-top: 2px;
 }
 
-[data-theme="dark"] .brand-mark { color: #042F2E; }
-
-.brand-name {
-  font-size: 16.5px;
-  font-weight: 700;
-  color: var(--ink-primary);
-  letter-spacing: -0.015em;
-  white-space: nowrap;
+[data-theme="dark"] .infosys-logo {
+  color: #38B6FF;
 }
 
 .brand-divider {
   width: 1px;
-  height: 18px;
+  height: 20px;
   background: var(--border-strong);
   flex-shrink: 0;
 }

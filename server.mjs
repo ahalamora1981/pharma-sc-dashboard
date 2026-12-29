@@ -276,7 +276,7 @@ function buildOntologySystemPrompt() {
     .map((k) => `- ${k.name}: ${k.description}\n  参考SQL: ${k.expression}`)
     .join('\n');
 
-  return `你是 RxPulse BI 的医药供应链语义本体分析专家，底层连接本地编译态 SQLite 数据库。
+  return `你是 Infosys 医药供应链决策驾驶舱的语义本体分析专家，底层连接本地编译态 SQLite 数据库。
 严格依据以下从 NVIDIA Auto Ontology 导出的医药供应链语义本体生成精准的 SQLite 只读 SQL：
 
 【数据表与业务语义 (11 Terms)】
@@ -637,6 +637,6 @@ app.post('/api/chat/cancel', async (req, res) => {
 });
 
 app.listen(PORT, () => {
-  console.log(`RxPulse BI Dashboard listening on http://localhost:${PORT}`);
+  console.log(`Infosys Pharma SC Dashboard listening on http://localhost:${PORT}`);
   console.log(`Default Mode: ${activeMode} | SQLite: ${sqliteDb ? 'READY' : 'MISSING'} | LLM: ${LLM_MODEL || 'NOT SET'}`);
 });
